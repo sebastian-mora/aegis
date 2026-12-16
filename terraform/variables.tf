@@ -1,9 +1,3 @@
-variable "region" {
-  description = "AWS region"
-  type        = string
-  default     = "us-east-1"
-}
-
 variable "api_name" {
   description = "The name of the API"
   type        = string
@@ -26,11 +20,6 @@ variable "jwt_issuer" {
   type        = string
 }
 
-variable "user_ca_secret_name" {
-  type    = string
-  default = "aegis-ssh-user-ca"
-}
-
 variable "jsme_expression" {
   type        = string
   description = "JSME Path expression that maps OAUTH attributes to SSH Cert Principals"
@@ -40,4 +29,14 @@ variable "lambda_runtime" {
   description = "Lambda runtime"
   type        = string
   default     = "provided.al2023"
+}
+
+variable "lambda_sign_zip_path" {
+  description = "Path to the signing Lambda deployment zip (lambda_sign.zip from `make build-lambda` or a GitHub release)"
+  type        = string
+}
+
+variable "lambda_public_key_zip_path" {
+  description = "Path to the public key Lambda deployment zip (lambda_public_key.zip from `make build-lambda` or a GitHub release)"
+  type        = string
 }

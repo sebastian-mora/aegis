@@ -1,23 +1,5 @@
-data "aws_secretsmanager_secret" "user_ca_secret_id" {
-  name = var.user_ca_secret_name
-}
-
 data "aws_caller_identity" "current" {}
 data "aws_region" "current" {}
-
-# Hash the Lambda binaries for change detection
-data "local_file" "lambda_sign_binary" {
-  filename = "${path.module}/../build/bootstrap_sign"
-}
-
-data "local_file" "lambda_public_key_binary" {
-  filename = "${path.module}/../build/bootstrap_public_key"
-}
-
-locals {
-  lambda_sign_zip_path       = "${path.module}/../dist/lambda_sign.zip"
-  lambda_public_key_zip_path = "${path.module}/../dist/lambda_public_key.zip"
-}
 
 resource "aws_iam_role" "lambda_role" {
   name = "${var.stage_name}-lambda-ssh-cert-signing-role"
@@ -81,8 +63,8 @@ resource "aws_lambda_function" "ssh_cert_signer" {
   function_name    = "${var.stage_name}-aegis-ssh-cert-signer"
   role             = aws_iam_role.lambda_role.arn
   package_type     = "Zip"
-  filename         = local.lambda_sign_zip_path
-  source_code_hash = data.local_file.lambda_sign_binary.content_base64sha256
+  filename         = var.lambda_sign_zip_path
+  source_code_hash = filebase64sha256(var.lambda_sign_zip_path)
   handler          = "bootstrap"
   runtime          = var.lambda_runtime
   architectures    = ["x86_64"]
@@ -100,8 +82,8 @@ resource "aws_lambda_function" "get_public_key" {
   function_name    = "${var.stage_name}-aegis-ssh-cert-public-key"
   role             = aws_iam_role.lambda_public_key_role.arn
   package_type     = "Zip"
-  filename         = local.lambda_public_key_zip_path
-  source_code_hash = data.local_file.lambda_public_key_binary.content_base64sha256
+  filename         = var.lambda_public_key_zip_path
+  source_code_hash = filebase64sha256(var.lambda_public_key_zip_path)
   handler          = "bootstrap"
   runtime          = var.lambda_runtime
   architectures    = ["x86_64"]
@@ -150,6 +132,3 @@ resource "aws_iam_role_policy_attachment" "lambda_public_key_basic_execution" {
   role       = aws_iam_role.lambda_public_key_role.name
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
 }
-
-
-
