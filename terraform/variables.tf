@@ -31,14 +31,7 @@ variable "lambda_runtime" {
   default     = "provided.al2023"
 }
 
-variable "lambda_sign_zip_path" {
-  description = "Path to lambda_sign.zip. Defaults to dist/lambda_sign.zip next to the root module"
+variable "release_version" {
+  description = "Aegis release tag whose Lambda zip is deployed, e.g. v0.1.0. Use the same tag as the module source ?ref="
   type        = string
-  default     = null
-}
-
-variable "lambda_public_key_zip_path" {
-  description = "Path to lambda_public_key.zip. Defaults to dist/lambda_public_key.zip next to the root module"
-  type        = string
-  default     = null
 }
