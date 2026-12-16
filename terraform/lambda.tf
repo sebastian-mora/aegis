@@ -1,22 +1,23 @@
-data "aws_secretsmanager_secret" "user_ca_secret_id" {
-  name = var.user_ca_secret_name
-}
-
 data "aws_caller_identity" "current" {}
 data "aws_region" "current" {}
 
-# Hash the Lambda binaries for change detection
-data "local_file" "lambda_sign_binary" {
-  filename = "${path.module}/../build/bootstrap_sign"
+# The Lambda zip is built by .github/workflows/release.yml and attached to each GitHub release.
+# Download the one for var.release_version and write it to disk for aws_lambda_function. Both functions
+# run this same binary; AEGIS_HANDLER picks the handler.
+data "http" "lambda_zip" {
+  url = "https://github.com/sebastian-mora/aegis/releases/download/${var.release_version}/lambda.zip"
+
+  lifecycle {
+    postcondition {
+      condition     = self.status_code == 200
+      error_message = "Could not download lambda.zip for aegis ${var.release_version} (HTTP ${self.status_code}). Is it a published release?"
+    }
+  }
 }
 
-data "local_file" "lambda_public_key_binary" {
-  filename = "${path.module}/../build/bootstrap_public_key"
-}
-
-locals {
-  lambda_sign_zip_path       = "${path.module}/../dist/lambda_sign.zip"
-  lambda_public_key_zip_path = "${path.module}/../dist/lambda_public_key.zip"
+resource "local_file" "lambda_zip" {
+  content_base64 = data.http.lambda_zip.response_body_base64
+  filename       = "${path.module}/.dist/${var.release_version}/lambda.zip"
 }
 
 resource "aws_iam_role" "lambda_role" {
@@ -81,14 +82,15 @@ resource "aws_lambda_function" "ssh_cert_signer" {
   function_name    = "${var.stage_name}-aegis-ssh-cert-signer"
   role             = aws_iam_role.lambda_role.arn
   package_type     = "Zip"
-  filename         = local.lambda_sign_zip_path
-  source_code_hash = data.local_file.lambda_sign_binary.content_base64sha256
+  filename         = local_file.lambda_zip.filename
+  source_code_hash = local_file.lambda_zip.content_base64sha256
   handler          = "bootstrap"
   runtime          = var.lambda_runtime
   architectures    = ["x86_64"]
 
   environment {
     variables = {
+      AEGIS_HANDLER        = "sign"
       KMS_KEY_ID           = aws_kms_key.ssh_user_ca_key.key_id
       JSME_PATH_EXPRESSION = var.jsme_expression
       DYNAMO_DB_TABLE      = aws_dynamodb_table.audit_table.name
@@ -100,15 +102,16 @@ resource "aws_lambda_function" "get_public_key" {
   function_name    = "${var.stage_name}-aegis-ssh-cert-public-key"
   role             = aws_iam_role.lambda_public_key_role.arn
   package_type     = "Zip"
-  filename         = local.lambda_public_key_zip_path
-  source_code_hash = data.local_file.lambda_public_key_binary.content_base64sha256
+  filename         = local_file.lambda_zip.filename
+  source_code_hash = local_file.lambda_zip.content_base64sha256
   handler          = "bootstrap"
   runtime          = var.lambda_runtime
   architectures    = ["x86_64"]
 
   environment {
     variables = {
-      KMS_KEY_ID = aws_kms_key.ssh_user_ca_key.key_id
+      AEGIS_HANDLER = "public_key"
+      KMS_KEY_ID    = aws_kms_key.ssh_user_ca_key.key_id
     }
   }
 }
@@ -150,6 +153,3 @@ resource "aws_iam_role_policy_attachment" "lambda_public_key_basic_execution" {
   role       = aws_iam_role.lambda_public_key_role.name
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
 }
-
-
-

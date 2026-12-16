@@ -1,9 +1,3 @@
-variable "region" {
-  description = "AWS region"
-  type        = string
-  default     = "us-east-1"
-}
-
 variable "api_name" {
   description = "The name of the API"
   type        = string
@@ -26,11 +20,6 @@ variable "jwt_issuer" {
   type        = string
 }
 
-variable "user_ca_secret_name" {
-  type    = string
-  default = "aegis-ssh-user-ca"
-}
-
 variable "jsme_expression" {
   type        = string
   description = "JSME Path expression that maps OAUTH attributes to SSH Cert Principals"
@@ -40,4 +29,9 @@ variable "lambda_runtime" {
   description = "Lambda runtime"
   type        = string
   default     = "provided.al2023"
+}
+
+variable "release_version" {
+  description = "Aegis release tag whose Lambda zip is deployed, e.g. v0.1.0. Use the same tag as the module source ?ref="
+  type        = string
 }

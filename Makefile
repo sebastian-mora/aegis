@@ -1,5 +1,4 @@
 # Variables
-LAMBDA_FUNCTIONS := sign public_key
 LAMBDA_DIR := ./cmd/lambda
 CLI_ENTRY=./cmd/cli
 CLI_OUTPUT=build/aegis
@@ -15,15 +14,12 @@ build-cli:
 	@echo "Building CLI..."
 	go build -o $(CLI_OUTPUT) $(CLI_ENTRY)
 
-## Build all Lambda functions
+## Build the Lambda binary (one binary backs both functions, see cmd/lambda/main.go)
 build-lambda:
 	@mkdir -p build dist
-	@for fn in $(LAMBDA_FUNCTIONS); do \
-		echo "Building Lambda function: $$fn..."; \
-		GOOS=$(GOOS) GOARCH=$(GOARCH) CGO_ENABLED=0 go build -o build/bootstrap $(LAMBDA_DIR)/$$fn; \
-		cp build/bootstrap build/bootstrap_$$fn; \
-		zip -j dist/lambda_$$fn.zip build/bootstrap; \
-	done
+	@echo "Building Lambda..."
+	GOOS=$(GOOS) GOARCH=$(GOARCH) CGO_ENABLED=0 go build -o build/bootstrap $(LAMBDA_DIR)
+	zip -j dist/lambda.zip build/bootstrap
 
 ## Build everything (CLI + Lambda)
 build: build-cli build-lambda
