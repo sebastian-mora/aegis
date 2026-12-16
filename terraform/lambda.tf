@@ -1,6 +1,12 @@
 data "aws_caller_identity" "current" {}
 data "aws_region" "current" {}
 
+# path.root is the caller's root module directory, so by default the zips are read from its dist/
+locals {
+  lambda_sign_zip_path       = coalesce(var.lambda_sign_zip_path, "${path.root}/dist/lambda_sign.zip")
+  lambda_public_key_zip_path = coalesce(var.lambda_public_key_zip_path, "${path.root}/dist/lambda_public_key.zip")
+}
+
 resource "aws_iam_role" "lambda_role" {
   name = "${var.stage_name}-lambda-ssh-cert-signing-role"
   assume_role_policy = jsonencode({
@@ -63,8 +69,8 @@ resource "aws_lambda_function" "ssh_cert_signer" {
   function_name    = "${var.stage_name}-aegis-ssh-cert-signer"
   role             = aws_iam_role.lambda_role.arn
   package_type     = "Zip"
-  filename         = var.lambda_sign_zip_path
-  source_code_hash = filebase64sha256(var.lambda_sign_zip_path)
+  filename         = local.lambda_sign_zip_path
+  source_code_hash = filebase64sha256(local.lambda_sign_zip_path)
   handler          = "bootstrap"
   runtime          = var.lambda_runtime
   architectures    = ["x86_64"]
@@ -82,8 +88,8 @@ resource "aws_lambda_function" "get_public_key" {
   function_name    = "${var.stage_name}-aegis-ssh-cert-public-key"
   role             = aws_iam_role.lambda_public_key_role.arn
   package_type     = "Zip"
-  filename         = var.lambda_public_key_zip_path
-  source_code_hash = filebase64sha256(var.lambda_public_key_zip_path)
+  filename         = local.lambda_public_key_zip_path
+  source_code_hash = filebase64sha256(local.lambda_public_key_zip_path)
   handler          = "bootstrap"
   runtime          = var.lambda_runtime
   architectures    = ["x86_64"]

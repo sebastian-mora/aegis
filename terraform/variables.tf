@@ -32,11 +32,13 @@ variable "lambda_runtime" {
 }
 
 variable "lambda_sign_zip_path" {
-  description = "Path to the signing Lambda deployment zip (lambda_sign.zip from `make build-lambda` or a GitHub release)"
+  description = "Path to lambda_sign.zip. Defaults to dist/lambda_sign.zip next to the root module"
   type        = string
+  default     = null
 }
 
 variable "lambda_public_key_zip_path" {
-  description = "Path to the public key Lambda deployment zip (lambda_public_key.zip from `make build-lambda` or a GitHub release)"
+  description = "Path to lambda_public_key.zip. Defaults to dist/lambda_public_key.zip next to the root module"
   type        = string
+  default     = null
 }

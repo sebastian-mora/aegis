@@ -32,11 +32,27 @@ Before deployment, ensure you have the following OAuth values:
 - Audience
 - Issuer URL
 
-Then deploy the infrastructure:
+
+```hcl
+terraform {
+  backend "s3" { }
+}
+
+provider "aws" {
+  region = "us-east-1"
+}
+
+module "aegis" {
+  source = "git::https://github.com/sebastian-mora/aegis.git//terraform?ref=v0.1.0"
+
+  jwt_issuer      = "https://idp.example.com/application/o/aegis/"
+  jwt_audience    = ["<client id>"]
+  jsme_expression = "ssh_principals || [unix_groups[*], name][]"
+}
+```
 
 ```bash
-cd terraform
-terraform plan
+terraform init
 terraform apply
 ```
 
