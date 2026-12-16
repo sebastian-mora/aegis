@@ -45,6 +45,7 @@ provider "aws" {
 module "aegis" {
   source = "git::https://github.com/sebastian-mora/aegis.git//terraform?ref=v0.1.0"
 
+  release_version = "v0.1.0" 
   jwt_issuer      = "https://idp.example.com/application/o/aegis/"
   jwt_audience    = ["<client id>"]
   jsme_expression = "ssh_principals || [unix_groups[*], name][]"
