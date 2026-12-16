@@ -6,16 +6,14 @@ import (
 	"os"
 
 	"github.com/aws/aws-lambda-go/events"
-	"github.com/aws/aws-lambda-go/lambda"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/kms"
 	"github.com/sebastian-mora/aegis/internal/signer"
 	"golang.org/x/crypto/ssh"
 )
 
-const envKMSKeyID = "KMS_KEY_ID"
-
-func Handle(ctx context.Context, event events.APIGatewayV2HTTPRequest) (events.APIGatewayV2HTTPResponse, error) {
+// handlePublicKey serves the CA public key in authorized_keys format (GET /aegis.pub, no auth).
+func handlePublicKey(ctx context.Context, event events.APIGatewayV2HTTPRequest) (events.APIGatewayV2HTTPResponse, error) {
 	kmsKeyId := os.Getenv(envKMSKeyID)
 	if kmsKeyId == "" {
 		slog.Error("missing required env var", "var", envKMSKeyID)
@@ -48,9 +46,4 @@ func Handle(ctx context.Context, event events.APIGatewayV2HTTPRequest) (events.A
 			"Content-Type": "text/plain",
 		},
 	}, nil
-
-}
-
-func main() {
-	lambda.Start(Handle)
 }
