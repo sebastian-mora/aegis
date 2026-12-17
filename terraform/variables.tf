@@ -31,7 +31,12 @@ variable "lambda_runtime" {
   default     = "provided.al2023"
 }
 
-variable "release_version" {
-  description = "Aegis release tag whose Lambda zip is deployed, e.g. v0.1.0. Use the same tag as the module source ?ref="
+variable "lambda_zip_path" {
+  description = "Path to the Lambda zip, built with `make build-lambda` (dist/lambda.zip) or downloaded from a GitHub release"
   type        = string
+
+  validation {
+    condition     = fileexists(var.lambda_zip_path)
+    error_message = "lambda_zip_path does not point to an existing file. Run `make build-lambda` or download lambda.zip from a release."
+  }
 }
