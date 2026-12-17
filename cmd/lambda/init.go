@@ -9,6 +9,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/kms"
 	"github.com/sebastian-mora/aegis/internal/audit"
+	"github.com/sebastian-mora/aegis/internal/auth"
 	"github.com/sebastian-mora/aegis/internal/handler"
 	"github.com/sebastian-mora/aegis/internal/principals"
 	"github.com/sebastian-mora/aegis/internal/signer"
@@ -19,6 +20,8 @@ const (
 	envKMSKeyID           = "KMS_KEY_ID"
 	envJMESPathExpression = "JSME_PATH_EXPRESSION"
 	envDynamoDBTable      = "DYNAMO_DB_TABLE"
+	envJWTIssuer          = "JWT_ISSUER"
+	envJWTAudience        = "JWT_AUDIENCE"
 )
 
 // lambdaConfig holds configuration loaded from environment
@@ -26,6 +29,8 @@ type lambdaConfig struct {
 	KmsKeyId           string
 	JMESPathExpression string
 	DynamoDBTableName  string
+	JWTIssuer          string
+	JWTAudience        string
 }
 
 // InitOptions holds optional dependencies for initialization
@@ -33,6 +38,7 @@ type InitOptions struct {
 	SSHCertificateSigner signer.SSHCertificateSigner
 	PrincipalMapper      principals.PrincipalMapper
 	AuditStore           audit.AuditWriter
+	TokenVerifier        auth.TokenVerifier
 }
 
 type InitOption func(*InitOptions)
@@ -55,12 +61,20 @@ func WithAuditStore(store audit.AuditWriter) InitOption {
 	}
 }
 
+func WithTokenVerifier(verifier auth.TokenVerifier) InitOption {
+	return func(o *InitOptions) {
+		o.TokenVerifier = verifier
+	}
+}
+
 // loadConfig loads and validates environment configuration
 func loadConfig() (*lambdaConfig, error) {
 	cfg := &lambdaConfig{
 		KmsKeyId:           os.Getenv(envKMSKeyID),
 		JMESPathExpression: os.Getenv(envJMESPathExpression),
 		DynamoDBTableName:  os.Getenv(envDynamoDBTable),
+		JWTIssuer:          os.Getenv(envJWTIssuer),
+		JWTAudience:        os.Getenv(envJWTAudience),
 	}
 
 	// Validate required fields
@@ -72,6 +86,12 @@ func loadConfig() (*lambdaConfig, error) {
 	}
 	if cfg.DynamoDBTableName == "" {
 		return nil, fmt.Errorf("missing required env var: %s", envDynamoDBTable)
+	}
+	if cfg.JWTIssuer == "" {
+		return nil, fmt.Errorf("missing required env var: %s", envJWTIssuer)
+	}
+	if cfg.JWTAudience == "" {
+		return nil, fmt.Errorf("missing required env var: %s", envJWTAudience)
 	}
 
 	return cfg, nil
@@ -110,6 +130,12 @@ func loadDefaultOptions(ctx context.Context) (*InitOptions, error) {
 		return nil, fmt.Errorf("failed to create principal mapper: %w", err)
 	}
 
+	// Not initCtx: that one is cancelled after startup, and the verifier needs ctx to refetch keys.
+	tokenVerifier, err := auth.NewOIDCVerifier(ctx, cfg.JWTIssuer, cfg.JWTAudience)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create token verifier: %w", err)
+	}
+
 	// Initialize DynamoDB audit store
 	auditStore, err := audit.NewDynamoDbAuditStore(cfg.DynamoDBTableName)
 	if err != nil {
@@ -120,6 +146,7 @@ func loadDefaultOptions(ctx context.Context) (*InitOptions, error) {
 		SSHCertificateSigner: caCertSigner,
 		PrincipalMapper:      principalMapper,
 		AuditStore:           auditStore,
+		TokenVerifier:        tokenVerifier,
 	}, nil
 }
 
@@ -143,7 +170,7 @@ func initialize(ctx context.Context, opts ...InitOption) (*APIGatewayHandler, er
 	}
 
 	// Create signer handler with injected dependencies
-	signerHandler := handler.NewSignerHandler(options.SSHCertificateSigner, options.PrincipalMapper, options.AuditStore)
+	signerHandler := handler.NewSignerHandler(options.SSHCertificateSigner, options.PrincipalMapper, options.AuditStore, options.TokenVerifier)
 
 	// Create API Gateway handler
 	apigwHandler := NewAPIGatewayHandler(signerHandler)

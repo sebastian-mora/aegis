@@ -73,6 +73,7 @@ func setupHandlerWithAudit(jsmeExpression string, t *testing.T) (func(ctx contex
 		WithSSHCertificateSigner(sshSigner),
 		WithPrincipalMapper(principalMapper),
 		WithAuditStore(auditRepo),
+		WithTokenVerifier(hs256Verifier{secret: testJWTSecret}),
 	)
 
 	return apigwHandler.Handle, auditRepo
@@ -81,6 +82,23 @@ func setupHandlerWithAudit(jsmeExpression string, t *testing.T) (func(ctx contex
 func setupHandler(jsmeExpression string, t *testing.T) func(ctx context.Context, event events.APIGatewayV2HTTPRequest) (events.APIGatewayV2HTTPResponse, error) {
 	handler, _ := setupHandlerWithAudit(jsmeExpression, t)
 	return handler
+}
+
+const testJWTSecret = "test123"
+
+// hs256Verifier stands in for the OIDC verifier in handler tests: it still rejects any
+// token not signed with its secret, so these tests exercise the verify-then-sign path.
+type hs256Verifier struct{ secret string }
+
+func (v hs256Verifier) Verify(ctx context.Context, raw string) (map[string]any, error) {
+	claims := jwt.MapClaims{}
+	_, err := jwt.ParseWithClaims(raw, claims, func(*jwt.Token) (any, error) {
+		return []byte(v.secret), nil
+	}, jwt.WithValidMethods([]string{"HS256"}))
+	if err != nil {
+		return nil, err
+	}
+	return claims, nil
 }
 
 type MockAuditRepo struct {
@@ -149,7 +167,7 @@ func TestLambdaHandlerWithStringClaims(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 
 			handler := setupHandler(tt.jmesExpr, t)
-			tokenString, err := signJWTWithSecret(tt.claims, "test123")
+			tokenString, err := signJWTWithSecret(tt.claims, testJWTSecret)
 			assert.NoError(t, err)
 
 			event := events.APIGatewayV2HTTPRequest{
@@ -188,7 +206,7 @@ func TestAuditEventIdentityAndFingerprints(t *testing.T) {
 	tokenString, err := signJWTWithSecret(map[string]string{
 		"email": "alice@example.com",
 		"iss":   "https://idp.example.com",
-	}, "test123")
+	}, testJWTSecret)
 	assert.NoError(t, err)
 
 	event := events.APIGatewayV2HTTPRequest{
@@ -231,7 +249,7 @@ func TestLambdaHandlerWithNoMatchingClaims(t *testing.T) {
 	assert.NoError(t, err)
 
 	handler := setupHandler("[]", t)
-	tokenString, _ := signJWTWithSecret(map[string]string{}, "test123")
+	tokenString, _ := signJWTWithSecret(map[string]string{}, testJWTSecret)
 
 	event := events.APIGatewayV2HTTPRequest{
 		Headers: map[string]string{
@@ -297,7 +315,7 @@ func TestLambdaHandlerWithTTls(t *testing.T) {
 	assert.NoError(t, err)
 
 	handler := setupHandler("name", t)
-	tokenString, err := signJWTWithSecret(map[string]string{"name": "ruse"}, "test123")
+	tokenString, err := signJWTWithSecret(map[string]string{"name": "ruse"}, testJWTSecret)
 
 	for _, tt := range tests {
 
@@ -329,4 +347,22 @@ func TestLambdaHandlerWithTTls(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestLambdaHandlerRejectsForgedToken(t *testing.T) {
+	pubkey, _, err := signer.NewSSHKeyPair(signer.ECDSA)
+	require.NoError(t, err)
+
+	handler, auditRepo := setupHandlerWithAudit("email", t)
+	forged, err := signJWTWithSecret(map[string]string{"email": "root"}, "not-the-secret")
+	require.NoError(t, err)
+
+	resp, err := handler(context.Background(), events.APIGatewayV2HTTPRequest{
+		Headers: map[string]string{"authorization": "Bearer " + forged},
+		RawPath: "/sign_user_key",
+		Body:    pubkey,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 401, resp.StatusCode)
+	assert.Empty(t, auditRepo.Events, "nothing should be signed or audited")
 }

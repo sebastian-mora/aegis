@@ -21,12 +21,36 @@ func TestLoadConfig(t *testing.T) {
 				envKMSKeyID:           "test-key-id",
 				envJMESPathExpression: "email",
 				envDynamoDBTable:      "test-table",
+				envJWTIssuer:          "https://idp.example.com",
+				envJWTAudience:        "aegis",
 			},
 			expectCfg: &lambdaConfig{
 				KmsKeyId:           "test-key-id",
 				JMESPathExpression: "email",
 				DynamoDBTableName:  "test-table",
+				JWTIssuer:          "https://idp.example.com",
+				JWTAudience:        "aegis",
 			},
+		},
+		{
+			name: "missing JWT issuer",
+			setupEnv: map[string]string{
+				envKMSKeyID:           "test-key-id",
+				envJMESPathExpression: "email",
+				envDynamoDBTable:      "test-table",
+				envJWTAudience:        "aegis",
+			},
+			expectErr: "missing required env var: JWT_ISSUER",
+		},
+		{
+			name: "missing JWT audience",
+			setupEnv: map[string]string{
+				envKMSKeyID:           "test-key-id",
+				envJMESPathExpression: "email",
+				envDynamoDBTable:      "test-table",
+				envJWTIssuer:          "https://idp.example.com",
+			},
+			expectErr: "missing required env var: JWT_AUDIENCE",
 		},
 		{
 			name: "missing secret name",
@@ -60,6 +84,8 @@ func TestLoadConfig(t *testing.T) {
 			os.Unsetenv(envKMSKeyID)
 			os.Unsetenv(envJMESPathExpression)
 			os.Unsetenv(envDynamoDBTable)
+			os.Unsetenv(envJWTIssuer)
+			os.Unsetenv(envJWTAudience)
 
 			// Set test env vars
 			for k, v := range tt.setupEnv {
@@ -69,6 +95,10 @@ func TestLoadConfig(t *testing.T) {
 				os.Unsetenv(envKMSKeyID)
 				os.Unsetenv(envJMESPathExpression)
 				os.Unsetenv(envDynamoDBTable)
+				os.Unsetenv(envJWTIssuer)
+				os.Unsetenv(envJWTAudience)
+				os.Unsetenv(envJWTIssuer)
+				os.Unsetenv(envJWTAudience)
 			}()
 
 			cfg, err := loadConfig()
