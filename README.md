@@ -47,7 +47,7 @@ module "aegis" {
 
   release_version = "v0.1.0" 
   jwt_issuer      = "https://idp.example.com/application/o/aegis/"
-  jwt_audience    = ["<client id>"]
+  jwt_audience    = "<client id>"
   jsme_expression = "ssh_principals || [unix_groups[*], name][]"
 }
 ```

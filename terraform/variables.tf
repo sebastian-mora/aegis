@@ -11,8 +11,8 @@ variable "stage_name" {
 }
 
 variable "jwt_audience" {
-  description = "The audience for JWT"
-  type        = list(string)
+  description = "The audience for JWT: your OIDC client ID"
+  type        = string
 }
 
 variable "jwt_issuer" {
