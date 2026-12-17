@@ -1,9 +1,3 @@
-variable "api_name" {
-  description = "The name of the API"
-  type        = string
-  default     = "aegis"
-}
-
 variable "stage_name" {
   description = "The name of the deployment stage"
   type        = string
