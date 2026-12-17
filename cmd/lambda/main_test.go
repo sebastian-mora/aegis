@@ -8,11 +8,12 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/aws/aws-lambda-go/events"
 	"github.com/aws/aws-sdk-go-v2/service/kms"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/sebastian-mora/aegis/internal/audit"
@@ -56,7 +57,7 @@ func (m *MockKMSAPI) GetPublicKey(ctx context.Context, params *kms.GetPublicKeyI
 	}, nil
 }
 
-func setupHandlerWithAudit(jsmeExpression string, t *testing.T) (func(ctx context.Context, event events.APIGatewayV2HTTPRequest) (events.APIGatewayV2HTTPResponse, error), *MockAuditRepo) {
+func setupHandlerWithAudit(jsmeExpression string, t *testing.T) (http.Handler, *MockAuditRepo) {
 	// Create a mock KMS API
 	mockKMS := NewMockKMSAPI(t)
 
@@ -69,17 +70,19 @@ func setupHandlerWithAudit(jsmeExpression string, t *testing.T) (func(ctx contex
 	principalMapper, _ := principals.NewJMESPathPrincipalMapper(jsmeExpression)
 
 	auditRepo := &MockAuditRepo{}
-	apigwHandler, _ := initialize(context.Background(),
+	h, err := initialize(context.Background(),
 		WithSSHCertificateSigner(sshSigner),
 		WithPrincipalMapper(principalMapper),
 		WithAuditStore(auditRepo),
 		WithTokenVerifier(hs256Verifier{secret: testJWTSecret}),
 	)
 
-	return apigwHandler.Handle, auditRepo
+	require.NoError(t, err)
+
+	return h, auditRepo
 }
 
-func setupHandler(jsmeExpression string, t *testing.T) func(ctx context.Context, event events.APIGatewayV2HTTPRequest) (events.APIGatewayV2HTTPResponse, error) {
+func setupHandler(jsmeExpression string, t *testing.T) http.Handler {
 	handler, _ := setupHandlerWithAudit(jsmeExpression, t)
 	return handler
 }
@@ -99,6 +102,15 @@ func (v hs256Verifier) Verify(ctx context.Context, raw string) (map[string]any, 
 		return nil, err
 	}
 	return claims, nil
+}
+
+// sign sends h a request to sign pubkey with the given bearer token.
+func sign(h http.Handler, token, pubkey, rawQuery string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, "/sign_user_key?"+rawQuery, strings.NewReader(pubkey))
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
 }
 
 type MockAuditRepo struct {
@@ -141,7 +153,6 @@ func TestLambdaHandlerWithStringClaims(t *testing.T) {
 		jmesExpr     string
 		claims       map[string]string
 		expectedPrin []string
-		expectError  bool
 	}{
 		{
 			name:         "Single email claim",
@@ -170,29 +181,14 @@ func TestLambdaHandlerWithStringClaims(t *testing.T) {
 			tokenString, err := signJWTWithSecret(tt.claims, testJWTSecret)
 			assert.NoError(t, err)
 
-			event := events.APIGatewayV2HTTPRequest{
-				Headers: map[string]string{
-					"authorization": "Bearer " + tokenString,
-				},
-				RawPath: "/sign_user_key",
-				Body:    pubkey,
-			}
+			resp := sign(handler, tokenString, pubkey, "")
+			assert.Equal(t, 200, resp.Code)
 
-			resp, err := handler(context.Background(), event)
-
-			if tt.expectError {
-				assert.Error(t, err)
-				return
-			}
-
-			assert.NoError(t, err)
-			assert.Equal(t, 200, resp.StatusCode)
-
-			parsedKey, _, _, _, err := ssh.ParseAuthorizedKey([]byte(resp.Body))
+			parsedKey, _, _, _, err := ssh.ParseAuthorizedKey([]byte(resp.Body.String()))
 			assert.NoError(t, err)
 
 			sshCert, ok := parsedKey.(*ssh.Certificate)
-			require.True(t, ok, "expected response body to be a certificate, got %q", resp.Body)
+			require.True(t, ok, "expected response body to be a certificate, got %q", resp.Body.String())
 			assert.ElementsMatch(t, tt.expectedPrin, sshCert.ValidPrincipals)
 		})
 	}
@@ -209,15 +205,8 @@ func TestAuditEventIdentityAndFingerprints(t *testing.T) {
 	}, testJWTSecret)
 	assert.NoError(t, err)
 
-	event := events.APIGatewayV2HTTPRequest{
-		Headers: map[string]string{"authorization": "Bearer " + tokenString},
-		RawPath: "/sign_user_key",
-		Body:    pubkey,
-	}
-
-	resp, err := handler(context.Background(), event)
-	assert.NoError(t, err)
-	assert.Equal(t, 200, resp.StatusCode)
+	resp := sign(handler, tokenString, pubkey, "")
+	assert.Equal(t, 200, resp.Code)
 
 	assert.Len(t, auditRepo.Events, 1)
 	auditEvent := auditRepo.Events[0]
@@ -225,10 +214,10 @@ func TestAuditEventIdentityAndFingerprints(t *testing.T) {
 	assert.Equal(t, "https://idp.example.com", auditEvent.Iss)
 	assert.Equal(t, "test-sub", auditEvent.Sub)
 
-	parsedKey, _, _, _, err := ssh.ParseAuthorizedKey([]byte(resp.Body))
+	parsedKey, _, _, _, err := ssh.ParseAuthorizedKey([]byte(resp.Body.String()))
 	assert.NoError(t, err)
 	cert, ok := parsedKey.(*ssh.Certificate)
-	require.True(t, ok, "expected response body to be a certificate, got %q", resp.Body)
+	require.True(t, ok, "expected response body to be a certificate, got %q", resp.Body.String())
 
 	userKey, _, _, _, err := ssh.ParseAuthorizedKey([]byte(pubkey))
 	assert.NoError(t, err)
@@ -251,18 +240,9 @@ func TestLambdaHandlerWithNoMatchingClaims(t *testing.T) {
 	handler := setupHandler("[]", t)
 	tokenString, _ := signJWTWithSecret(map[string]string{}, testJWTSecret)
 
-	event := events.APIGatewayV2HTTPRequest{
-		Headers: map[string]string{
-			"authorization": "Bearer " + tokenString,
-		},
-		RawPath: "/sign_user_key",
-		Body:    pubkey,
-	}
+	resp := sign(handler, tokenString, pubkey, "")
 
-	resp, err := handler(context.Background(), event)
-
-	assert.NoError(t, err)
-	assert.Equal(t, 500, resp.StatusCode)
+	assert.Equal(t, 500, resp.Code)
 
 }
 
@@ -321,24 +301,12 @@ func TestLambdaHandlerWithTTls(t *testing.T) {
 
 		t.Run(tt.name, func(t *testing.T) {
 
-			event := events.APIGatewayV2HTTPRequest{
-				Headers: map[string]string{
-					"authorization": "Bearer " + tokenString,
-				},
-				RawPath: "/sign_user_key",
-				Body:    pubkey,
-				QueryStringParameters: map[string]string{
-					"ttl": tt.ttl,
-				},
-			}
+			resp := sign(handler, tokenString, pubkey, "ttl="+tt.ttl)
 
-			resp, err := handler(context.Background(), event)
-
-			assert.NoError(t, err)
-			assert.Equal(t, tt.expectedStatusCode, resp.StatusCode)
+			assert.Equal(t, tt.expectedStatusCode, resp.Code)
 
 			if tt.expectedStatusCode == 200 {
-				parsedKey, _, _, _, err := ssh.ParseAuthorizedKey([]byte(resp.Body))
+				parsedKey, _, _, _, err := ssh.ParseAuthorizedKey([]byte(resp.Body.String()))
 				assert.NoError(t, err)
 
 				sshCert, ok := parsedKey.(*ssh.Certificate)
@@ -357,12 +325,7 @@ func TestLambdaHandlerRejectsForgedToken(t *testing.T) {
 	forged, err := signJWTWithSecret(map[string]string{"email": "root"}, "not-the-secret")
 	require.NoError(t, err)
 
-	resp, err := handler(context.Background(), events.APIGatewayV2HTTPRequest{
-		Headers: map[string]string{"authorization": "Bearer " + forged},
-		RawPath: "/sign_user_key",
-		Body:    pubkey,
-	})
-	require.NoError(t, err)
-	assert.Equal(t, 401, resp.StatusCode)
+	resp := sign(handler, forged, pubkey, "")
+	assert.Equal(t, 401, resp.Code)
 	assert.Empty(t, auditRepo.Events, "nothing should be signed or audited")
 }
