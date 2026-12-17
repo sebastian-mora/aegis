@@ -26,6 +26,12 @@ This system provides short-term credentials and simplifies user management, maki
 make build
 ```
 
+This writes the Lambda zip to `dist/lambda.zip`. Alternatively, download `lambda.zip` from a [GitHub release](https://github.com/sebastian-mora/aegis/releases):
+
+```bash
+curl -fsSLo lambda.zip https://github.com/sebastian-mora/aegis/releases/download/v0.1.0/lambda.zip
+```
+
 ### 2.  Deploy AWS Infrastructure
 
 Before deployment, ensure you have the following OAuth values:
@@ -45,7 +51,7 @@ provider "aws" {
 module "aegis" {
   source = "git::https://github.com/sebastian-mora/aegis.git//terraform?ref=v0.1.0"
 
-  release_version = "v0.1.0" 
+  lambda_zip_path = "${path.root}/lambda.zip"
   jwt_issuer      = "https://idp.example.com/application/o/aegis/"
   jwt_audience    = ["<client id>"]
   jsme_expression = "ssh_principals || [unix_groups[*], name][]"
