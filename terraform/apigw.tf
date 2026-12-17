@@ -14,7 +14,7 @@ resource "aws_apigatewayv2_authorizer" "odic_auth" {
   name             = "${local.name}-odic"
 
   jwt_configuration {
-    audience = var.jwt_audience
+    audience = [var.jwt_audience]
     issuer   = var.jwt_issuer
   }
 }

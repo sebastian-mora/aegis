@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/sebastian-mora/aegis/internal/audit"
+	"github.com/sebastian-mora/aegis/internal/auth"
 	"github.com/sebastian-mora/aegis/internal/logger"
 	"github.com/sebastian-mora/aegis/internal/principals"
 	signerPkg "github.com/sebastian-mora/aegis/internal/signer"
@@ -44,14 +44,16 @@ type SignerHandler struct {
 	signer          signerPkg.SSHCertificateSigner
 	principalMapper principals.PrincipalMapper
 	auditRepo       audit.AuditWriter
+	tokenVerifier   auth.TokenVerifier
 }
 
 // NewSignerHandler creates a new SignerHandler with the provided dependencies
-func NewSignerHandler(s signerPkg.SSHCertificateSigner, pm principals.PrincipalMapper, ar audit.AuditWriter) *SignerHandler {
+func NewSignerHandler(s signerPkg.SSHCertificateSigner, pm principals.PrincipalMapper, ar audit.AuditWriter, tv auth.TokenVerifier) *SignerHandler {
 	return &SignerHandler{
 		signer:          s,
 		principalMapper: pm,
 		auditRepo:       ar,
+		tokenVerifier:   tv,
 	}
 }
 
@@ -59,9 +61,11 @@ func NewSignerHandler(s signerPkg.SSHCertificateSigner, pm principals.PrincipalM
 func (h *SignerHandler) SignRequest(ctx context.Context, req *SigningRequest) (*SigningResponse, error) {
 	var certificateExpiration = time.Duration(24 * time.Hour)
 
-	// Parse JWT claims
-	parsedTokenClaims, err := ParseJWTClaims(req.Token)
+	// Verify the token ourselves rather than trusting that the API Gateway authorizer ran:
+	// these claims decide which principals end up in the certificate.
+	parsedTokenClaims, err := h.tokenVerifier.Verify(ctx, req.Token)
 	if err != nil {
+		logger.Error(ctx, "token verification failed", "error", err)
 		return nil, fmt.Errorf("%w: %v", ErrUnauthorized, err)
 	}
 
@@ -145,22 +149,6 @@ func (h *SignerHandler) SignRequest(ctx context.Context, req *SigningRequest) (*
 		Certificate: certString,
 		ExpiresAt:   expiresAt,
 	}, nil
-}
-
-// ParseJWTClaims parses a JWT token without verification and returns the claims
-// This custom parsing is required due to a bug in the lambda-events SDK
-// Tracking issue: https://github.com/aws/aws-lambda-go/issues/570
-func ParseJWTClaims(tokenString string) (map[string]interface{}, error) {
-	token, _, err := new(jwt.Parser).ParseUnverified(tokenString, jwt.MapClaims{})
-	if err != nil {
-		return nil, err
-	}
-
-	if claims, ok := token.Claims.(jwt.MapClaims); ok {
-		return map[string]interface{}(claims), nil
-	}
-
-	return nil, fmt.Errorf("invalid token claims type")
 }
 
 // ParseTTL parses a TTL string (in minutes) and returns a time.Duration

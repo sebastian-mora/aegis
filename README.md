@@ -53,7 +53,7 @@ module "aegis" {
 
   lambda_zip_path = "${path.root}/lambda.zip"
   jwt_issuer      = "https://idp.example.com/application/o/aegis/"
-  jwt_audience    = ["<client id>"]
+  jwt_audience    = "<client id>"
   jsme_expression = "ssh_principals || [unix_groups[*], name][]"
 }
 ```
