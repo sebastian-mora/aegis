@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/sebastian-mora/aegis/internal/auth"
 	"github.com/sebastian-mora/aegis/internal/handler"
 	"github.com/sebastian-mora/aegis/internal/principals"
+	"github.com/sebastian-mora/aegis/internal/server"
 	"github.com/sebastian-mora/aegis/internal/signer"
 )
 
@@ -150,9 +152,9 @@ func loadDefaultOptions(ctx context.Context) (*InitOptions, error) {
 	}, nil
 }
 
-// initialize sets up all dependencies and returns the API Gateway handler
+// initialize sets up all dependencies and returns the HTTP API.
 // It supports functional options for dependency injection in tests
-func initialize(ctx context.Context, opts ...InitOption) (*APIGatewayHandler, error) {
+func initialize(ctx context.Context, opts ...InitOption) (http.Handler, error) {
 	var options *InitOptions
 
 	// If no custom options provided, load default options
@@ -170,10 +172,7 @@ func initialize(ctx context.Context, opts ...InitOption) (*APIGatewayHandler, er
 	}
 
 	// Create signer handler with injected dependencies
-	signerHandler := handler.NewSignerHandler(options.SSHCertificateSigner, options.PrincipalMapper, options.AuditStore, options.TokenVerifier)
+	signerHandler := handler.NewSignerHandler(options.SSHCertificateSigner, options.PrincipalMapper, options.AuditStore)
 
-	// Create API Gateway handler
-	apigwHandler := NewAPIGatewayHandler(signerHandler)
-
-	return apigwHandler, nil
+	return server.New(signerHandler, options.TokenVerifier, options.SSHCertificateSigner.PublicKey()), nil
 }

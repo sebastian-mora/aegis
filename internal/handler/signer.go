@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/sebastian-mora/aegis/internal/audit"
-	"github.com/sebastian-mora/aegis/internal/auth"
 	"github.com/sebastian-mora/aegis/internal/logger"
 	"github.com/sebastian-mora/aegis/internal/principals"
 	signerPkg "github.com/sebastian-mora/aegis/internal/signer"
@@ -21,11 +20,11 @@ var ErrInternalServer = errors.New("internal server error")
 
 // SigningRequest represents a request to sign a certificate
 type SigningRequest struct {
-	Token     string // JWT token
-	PublicKey string // SSH public key
-	TTL       string // Time-to-live in minutes
-	SourceIP  string // Source IP address
-	UserAgent string // User agent
+	Claims    map[string]any // Claims of a token the caller has already verified
+	PublicKey string         // SSH public key
+	TTL       string         // Time-to-live in minutes
+	SourceIP  string         // Source IP address
+	UserAgent string         // User agent
 }
 
 // SigningResponse represents the response from a signing request
@@ -44,16 +43,14 @@ type SignerHandler struct {
 	signer          signerPkg.SSHCertificateSigner
 	principalMapper principals.PrincipalMapper
 	auditRepo       audit.AuditWriter
-	tokenVerifier   auth.TokenVerifier
 }
 
 // NewSignerHandler creates a new SignerHandler with the provided dependencies
-func NewSignerHandler(s signerPkg.SSHCertificateSigner, pm principals.PrincipalMapper, ar audit.AuditWriter, tv auth.TokenVerifier) *SignerHandler {
+func NewSignerHandler(s signerPkg.SSHCertificateSigner, pm principals.PrincipalMapper, ar audit.AuditWriter) *SignerHandler {
 	return &SignerHandler{
 		signer:          s,
 		principalMapper: pm,
 		auditRepo:       ar,
-		tokenVerifier:   tv,
 	}
 }
 
@@ -61,13 +58,8 @@ func NewSignerHandler(s signerPkg.SSHCertificateSigner, pm principals.PrincipalM
 func (h *SignerHandler) SignRequest(ctx context.Context, req *SigningRequest) (*SigningResponse, error) {
 	var certificateExpiration = time.Duration(24 * time.Hour)
 
-	// Verify the token ourselves rather than trusting that the API Gateway authorizer ran:
-	// these claims decide which principals end up in the certificate.
-	parsedTokenClaims, err := h.tokenVerifier.Verify(ctx, req.Token)
-	if err != nil {
-		logger.Error(ctx, "token verification failed", "error", err)
-		return nil, fmt.Errorf("%w: %v", ErrUnauthorized, err)
-	}
+	// The caller must have verified these claims: they decide which principals end up in the certificate.
+	parsedTokenClaims := req.Claims
 
 	// Extract required claims
 	aud, audOk := parsedTokenClaims["aud"].(string)
