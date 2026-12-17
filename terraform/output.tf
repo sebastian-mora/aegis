@@ -1,11 +1,11 @@
 output "api_endpoint" {
-  description = "Base URL of the deployed stage"
-  value       = aws_apigatewayv2_stage.prod.invoke_url
+  description = "Base URL of the API (the Lambda function URL); use it as the client's AEGIS_ENDPOINT"
+  value       = trimsuffix(aws_lambda_function_url.aegis.function_url, "/")
 }
 
 output "public_key_url" {
   description = "Unauthenticated URL serving the SSH user CA public key"
-  value       = "${aws_apigatewayv2_stage.prod.invoke_url}/aegis.pub"
+  value       = "${trimsuffix(aws_lambda_function_url.aegis.function_url, "/")}/aegis.pub"
 }
 
 output "kms_key_arn" {
