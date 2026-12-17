@@ -68,7 +68,7 @@ terraform apply
 cat <<EOF >> ~/.config/aegis/config
 AUTH_DOMAIN="https://login.example.com"
 CLIENT_ID="ABCD"
-AEGIS_ENDPOINT="https://abcx.execute-api.us-east-1.amazonaws.com"
+AEGIS_ENDPOINT="https://abcx.lambda-url.us-east-1.on.aws"  # the module's api_endpoint output
 DEFAUlt_TTL="24h"
 AUTHENTICATION_METHOD="pkce"  #(pkce or device_code. pkce is the default if not set)
 EOF
@@ -79,7 +79,7 @@ Alternatively, you can pass the values directly via the command line:
 ./aegis \
   -auth-url https://login.example.com \
   -clientid ABCD \
-  -aegis-endpoint https://abcx.execute-api.us-east-1.amazonaws.com/...
+  -aegis-endpoint https://abcx.lambda-url.us-east-1.on.aws \
   -ttl 1h
 ```
 
@@ -87,19 +87,19 @@ Alternatively, you can pass the values directly via the command line:
 
 ## API Endpoints
 
-Aegis exposes two API endpoints via AWS API Gateway. While the **CLI client is the recommended way to sign certificates** (it handles OIDC authentication and key management automatically), understanding the API is useful for custom integrations or debugging.
+Aegis exposes two API endpoints from a single Lambda function URL (the `api_endpoint` Terraform output). While the **CLI client is the recommended way to sign certificates** (it handles OIDC authentication and key management automatically), understanding the API is useful for custom integrations or debugging.
 
 ### Get CA Public Key
 
 Retrieves the Certificate Authority's public key. This is useful for configuring SSH servers to trust certificates signed by Aegis.
 
 ```bash
-curl https://<your-api-gateway-url>/aegis.pub
+curl https://<your-function-url>/aegis.pub
 ```
 
 Add the returned public key to your SSH server's `TrustedUserCAKeys` file:
 ```bash
-curl https://<your-api-gateway-url>/aegis.pub >> /etc/ssh/trusted_user_ca_keys
+curl https://<your-function-url>/aegis.pub >> /etc/ssh/trusted_user_ca_keys
 echo "TrustedUserCAKeys /etc/ssh/trusted_user_ca_keys" >> /etc/ssh/sshd_config
 systemctl restart sshd
 ```
@@ -109,7 +109,7 @@ systemctl restart sshd
 Signs a user's SSH public key and returns a certificate. Requires a valid OIDC token.
 
 ```bash
-curl -X POST https://<your-api-gateway-url>/sign_user_key \
+curl -X POST https://<your-function-url>/sign_user_key \
   -H "Authorization: Bearer <your-oidc-token>" \
   -d "$(cat ~/.ssh/id_ed25519.pub)" \
   --url-query "ttl=60"
@@ -117,7 +117,7 @@ curl -X POST https://<your-api-gateway-url>/sign_user_key \
 
 Save the certificate for SSH authentication:
 ```bash
-curl -X POST https://<your-api-gateway-url>/sign_user_key \
+curl -X POST https://<your-function-url>/sign_user_key \
   -H "Authorization: Bearer $TOKEN" \
   -d "$(cat ~/.ssh/id_ed25519.pub)" \
   > ~/.ssh/id_ed25519-cert.pub
