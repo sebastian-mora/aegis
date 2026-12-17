@@ -38,7 +38,7 @@ variable "lambda_zip_path" {
 variable "reserved_concurrency" {
   description = "Most copies of the function that can run at once; requests beyond it get HTTP 429"
   type        = number
-  default     = 10
+  default     = 5
   nullable    = true
 
   validation {
