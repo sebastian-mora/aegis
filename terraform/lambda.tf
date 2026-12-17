@@ -56,6 +56,9 @@ resource "aws_lambda_function" "ssh_cert_signer" {
   runtime          = var.lambda_runtime
   architectures    = ["x86_64"]
 
+  # The function URL is public, so this is the cost guardrail
+  reserved_concurrent_executions = var.reserved_concurrency
+
   environment {
     variables = {
       KMS_KEY_ID           = aws_kms_key.ssh_user_ca_key.key_id
