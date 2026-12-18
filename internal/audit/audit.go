@@ -97,23 +97,8 @@ func (store *DynamoAuditStore) Read(days int) ([]KeySignEvent, error) {
 	results := make([]KeySignEvent, len(res.Items))
 
 	for i, item := range res.Items {
-		signedAt, _ := time.Parse(time.RFC3339, item["SignedAt"].(*types.AttributeValueMemberS).Value)
-		expiresAt, _ := time.Parse(time.RFC3339, item["ExpiresAt"].(*types.AttributeValueMemberS).Value)
-
-		results[i] = KeySignEvent{
-			SignedAt:               signedAt,
-			PublicKey:              item["PublicKey"].(*types.AttributeValueMemberS).Value,
-			PublicKeyFingerprint:   item["PublicKeyFingerprint"].(*types.AttributeValueMemberS).Value,
-			CertificateKeyId:       item["CertificateKeyId"].(*types.AttributeValueMemberS).Value,
-			CAPublicKeyFingerprint: item["CAPublicKeyFingerprint"].(*types.AttributeValueMemberS).Value,
-			SourceIp:               item["SourceIp"].(*types.AttributeValueMemberS).Value,
-			Sub:                    item["Sub"].(*types.AttributeValueMemberS).Value,
-			Aud:                    item["Aud"].(*types.AttributeValueMemberS).Value,
-			Iss:                    item["Iss"].(*types.AttributeValueMemberS).Value,
-			ExpiresAt:              expiresAt,
-			UserAgent:              item["UserAgent"].(*types.AttributeValueMemberS).Value,
-			Principals:             attributeValueMemberLToStringSlice(item["Principals"]),
-		}
+		results[i] = dynamoRecordToKeySignEvent(item)
 	}
+
 	return results, nil
 }
