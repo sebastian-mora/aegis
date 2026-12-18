@@ -110,7 +110,7 @@ func (h *SignerHandler) SignRequest(ctx context.Context, req *SigningRequest) (*
 	}
 
 	// Sign the certificate
-	keyID, err := signerPkg.NewCertificateKeyID(sub)
+	keyID, err := signerPkg.NewCertificateKeyID(displayName(parsedTokenClaims, sub))
 	if err != nil {
 		logger.Error(ctx, "failed to generate certificate key id", "error", err)
 		return nil, fmt.Errorf("%w: %v", ErrInternalServer, err)
