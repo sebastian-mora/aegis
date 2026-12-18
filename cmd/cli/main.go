@@ -24,16 +24,14 @@ var (
 	deviceCodeFlag    bool
 )
 
-func initFlags() {
-	flag.StringVar(&authDomainFlag, "auth-url", "", "URL to the authentication server")
-	flag.StringVar(&clientIDFlag, "client-id", "", "Client ID for the authentication server")
-	flag.StringVar(&aegisEndpointFlag, "aegis-endpoint", "", "Aegis endpoint")
-	flag.BoolVar(&verboseFlag, "verbose", false, "Enable verbose output")
-	flag.StringVar(&configPathFlag, "config", filepath.Join(os.Getenv("HOME"), ".config/aegis/config"), "Path to the configuration file")
-	flag.StringVar(&keyOutputPathFlag, "key-output-path", filepath.Join(os.Getenv("HOME"), ".ssh"), "Path to save the generated keys")
-	flag.StringVar(&ttlFlag, "ttl", "24h", "Time to live for the signed key")
-	flag.BoolVar(&deviceCodeFlag, "device-code", false, "Use device code flow for authentication")
-	flag.Parse()
+// addCommonFlags registers the flags shared by every command.
+func addCommonFlags(fs *flag.FlagSet) {
+	fs.StringVar(&authDomainFlag, "auth-url", "", "URL to the authentication server")
+	fs.StringVar(&clientIDFlag, "client-id", "", "Client ID for the authentication server")
+	fs.StringVar(&aegisEndpointFlag, "aegis-endpoint", "", "Aegis endpoint")
+	fs.BoolVar(&verboseFlag, "verbose", false, "Enable verbose output")
+	fs.StringVar(&configPathFlag, "config", filepath.Join(os.Getenv("HOME"), ".config/aegis/config"), "Path to the configuration file")
+	fs.BoolVar(&deviceCodeFlag, "device-code", false, "Use device code flow for authentication")
 }
 
 func loadClientConfig() (ClientConfig, error) {
@@ -89,12 +87,9 @@ func getAuthenticator(cfg ClientConfig) Authenticator {
 	return &PKCEAuthenticator{}
 }
 
-func run(cfg ClientConfig) error {
-	fmt.Println(strings.Repeat("=", 60))
-	fmt.Println(paintBold("Aegis SSH Certificate Signer"))
-	fmt.Println(strings.Repeat("=", 60))
-	fmt.Println()
-
+// authenticate returns a fresh token, using the cached refresh token when possible and falling back
+// to a full login. The refresh token is cached for the next run.
+func authenticate(cfg ClientConfig) (*oauth2.Token, error) {
 	tokenPath := filepath.Join(filepath.Dir(configPathFlag), "token.json")
 	cached, err := LoadToken(tokenPath)
 	auth := getAuthenticator(cfg)
@@ -115,13 +110,27 @@ func run(cfg ClientConfig) error {
 	if token == nil {
 		token, err = auth.Authenticate(cfg)
 		if err != nil {
-			return fmt.Errorf("authentication failed: %w", err)
+			return nil, fmt.Errorf("authentication failed: %w", err)
 		}
 	}
 
 	// Save refresh token (may have rotated)
 	if err := SaveToken(tokenPath, token); err != nil {
-		return fmt.Errorf("failed to save token: %w", err)
+		return nil, fmt.Errorf("failed to save token: %w", err)
+	}
+
+	return token, nil
+}
+
+func run(cfg ClientConfig) error {
+	fmt.Println(strings.Repeat("=", 60))
+	fmt.Println(paintBold("Aegis SSH Certificate Signer"))
+	fmt.Println(strings.Repeat("=", 60))
+	fmt.Println()
+
+	token, err := authenticate(cfg)
+	if err != nil {
+		return err
 	}
 
 	claims, _ := ParseAccessToken(token.AccessToken)
@@ -185,23 +194,51 @@ func submitPublicKeyForSigning(cfg ClientConfig, token string, pubKey string) ([
 	})
 }
 
-func main() {
-	initFlags()
-
+// mustLoadConfig loads the client config, exiting if it is invalid. Call it after parsing flags.
+func mustLoadConfig() ClientConfig {
 	if err := createAegisConfigDir(); err != nil {
 		fatalf("failed to create config directory: %v", err)
 	}
 
 	cfg, err := loadClientConfig()
 	if err != nil {
-		fatalf(err.Error())
+		fatalf("%v", err)
 	}
 
 	if verboseFlag {
 		fmt.Printf("Using configuration: %+v\n", cfg)
 	}
 
-	if err := run(cfg); err != nil {
-		fatalf(err.Error())
+	return cfg
+}
+
+func signCmd(args []string) {
+	fs := flag.NewFlagSet("aegis", flag.ExitOnError)
+	addCommonFlags(fs)
+	fs.StringVar(&keyOutputPathFlag, "key-output-path", filepath.Join(os.Getenv("HOME"), ".ssh"), "Path to save the generated keys")
+	fs.StringVar(&ttlFlag, "ttl", "24h", "Time to live for the signed key")
+	fs.Usage = func() {
+		fmt.Fprintln(fs.Output(), "Usage:")
+		fmt.Fprintln(fs.Output(), "  aegis [flags]         Sign a new SSH certificate")
+		fmt.Fprintln(fs.Output(), "  aegis audit [flags]   Show recently signed certificates")
+		fmt.Fprintln(fs.Output(), "\nFlags:")
+		fs.PrintDefaults()
 	}
+	fs.Parse(args)
+	if fs.NArg() > 0 {
+		fatalf("unexpected argument: %s", fs.Arg(0))
+	}
+
+	if err := run(mustLoadConfig()); err != nil {
+		fatalf("%v", err)
+	}
+}
+
+func main() {
+	args := os.Args[1:]
+	if len(args) > 0 && args[0] == "audit" {
+		auditCmd(args[1:])
+		return
+	}
+	signCmd(args)
 }
