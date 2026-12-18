@@ -14,7 +14,7 @@ import (
 // Mock for the DynamoDB client interface
 type mockDynamoClient struct {
 	PutItemFunc func(ctx context.Context, input *dynamodb.PutItemInput, optFns ...func(*dynamodb.Options)) (*dynamodb.PutItemOutput, error)
-	QueryFunc   func(ctx context.Context, input *dynamodb.QueryInput, optFns ...func(*dynamodb.Options)) (*dynamodb.QueryOutput, error)
+	ScanFunc    func(ctx context.Context, input *dynamodb.ScanInput, optFns ...func(*dynamodb.Options)) (*dynamodb.ScanOutput, error)
 }
 
 func (m *mockDynamoClient) PutItem(ctx context.Context, input *dynamodb.PutItemInput, optFns ...func(*dynamodb.Options)) (*dynamodb.PutItemOutput, error) {
@@ -23,11 +23,11 @@ func (m *mockDynamoClient) PutItem(ctx context.Context, input *dynamodb.PutItemI
 	}
 	return &dynamodb.PutItemOutput{}, nil
 }
-func (m *mockDynamoClient) Query(ctx context.Context, input *dynamodb.QueryInput, optFns ...func(*dynamodb.Options)) (*dynamodb.QueryOutput, error) {
-	if m.QueryFunc != nil {
-		return m.QueryFunc(ctx, input, optFns...)
+func (m *mockDynamoClient) Scan(ctx context.Context, input *dynamodb.ScanInput, optFns ...func(*dynamodb.Options)) (*dynamodb.ScanOutput, error) {
+	if m.ScanFunc != nil {
+		return m.ScanFunc(ctx, input, optFns...)
 	}
-	return &dynamodb.QueryOutput{}, nil
+	return &dynamodb.ScanOutput{}, nil
 }
 
 func TestWriteAuditEvent(t *testing.T) {
@@ -83,8 +83,8 @@ func TestWriteAuditEvent(t *testing.T) {
 func TestReadAuditEvent(t *testing.T) {
 	cutoff := time.Now().AddDate(0, 0, -1)
 	mockClient := &mockDynamoClient{
-		QueryFunc: func(ctx context.Context, input *dynamodb.QueryInput, optFns ...func(*dynamodb.Options)) (*dynamodb.QueryOutput, error) {
-			return &dynamodb.QueryOutput{
+		ScanFunc: func(ctx context.Context, input *dynamodb.ScanInput, optFns ...func(*dynamodb.Options)) (*dynamodb.ScanOutput, error) {
+			return &dynamodb.ScanOutput{
 				Items: []map[string]types.AttributeValue{
 					{
 						"SignedAt":               &types.AttributeValueMemberS{Value: cutoff.Format(time.RFC3339)},
