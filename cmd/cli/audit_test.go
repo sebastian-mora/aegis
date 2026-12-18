@@ -27,7 +27,7 @@ func runAuditAgainst(t *testing.T, handler http.HandlerFunc) error {
 		ClientID:             "mock-client-id",
 		AegisEndpoint:        aegisServer.URL,
 		AuthenticationMethod: "device_code",
-	}, 7)
+	}, 7, new(bool))
 }
 
 func TestRunAudit(t *testing.T) {

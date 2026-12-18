@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -18,6 +19,7 @@ func auditCmd(args []string) {
 	fs := flag.NewFlagSet("aegis audit", flag.ExitOnError)
 	addCommonFlags(fs)
 	days := fs.Int("days", 30, "Number of days of audit events to show")
+	jsonOut := fs.Bool("json", false, "Output audit events in JSON format")
 	fs.Parse(args)
 	if fs.NArg() > 0 {
 		fatalf("unexpected argument: %s", fs.Arg(0))
@@ -26,13 +28,13 @@ func auditCmd(args []string) {
 		fatalf("days must be greater than 0")
 	}
 
-	if err := runAudit(mustLoadConfig(), *days); err != nil {
+	if err := runAudit(mustLoadConfig(), *days, jsonOut); err != nil {
 		fatalf("%v", err)
 	}
 }
 
 // runAudit prints the certificates signed in the last given number of days, newest first.
-func runAudit(cfg ClientConfig, days int) error {
+func runAudit(cfg ClientConfig, days int, jsonOut *bool) error {
 	token, err := authenticate(cfg)
 	if err != nil {
 		return err
@@ -52,6 +54,9 @@ func runAudit(cfg ClientConfig, days int) error {
 		return b.SignedAt.Compare(a.SignedAt)
 	})
 
+	if *jsonOut {
+		return writeAuditJSON(os.Stdout, events)
+	}
 	return writeAuditTable(os.Stdout, events)
 }
 
@@ -69,6 +74,12 @@ func writeAuditTable(out io.Writer, events []audit.KeySignEvent) error {
 		)
 	}
 	return w.Flush()
+}
+
+func writeAuditJSON(out io.Writer, events []audit.KeySignEvent) error {
+	enc := json.NewEncoder(out)
+	enc.SetIndent("", "  ")
+	return enc.Encode(events)
 }
 
 func formatAuditTime(t time.Time) string {
