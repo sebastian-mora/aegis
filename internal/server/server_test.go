@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sebastian-mora/aegis/internal/audit"
 	"github.com/sebastian-mora/aegis/internal/handler"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -40,12 +41,26 @@ func (s *recordingSigner) SignRequest(_ context.Context, req *handler.SigningReq
 	return &handler.SigningResponse{Certificate: "cert"}, nil
 }
 
+// mock auditReader
+type mockAuditReader struct {
+	gotDays int
+	err     error
+}
+
+func (m *mockAuditReader) Read(days int) ([]audit.KeySignEvent, error) {
+	m.gotDays = days
+	if m.err != nil {
+		return nil, m.err
+	}
+	return []audit.KeySignEvent{}, nil
+}
+
 func newTestServer(t *testing.T, signer *recordingSigner) (http.Handler, ssh.PublicKey) {
 	pub, _, err := ed25519.GenerateKey(rand.Reader)
 	require.NoError(t, err)
 	caKey, err := ssh.NewPublicKey(pub)
 	require.NoError(t, err)
-	return New(signer, staticVerifier{}, caKey), caKey
+	return New(signer, staticVerifier{}, caKey, &mockAuditReader{}), caKey
 }
 
 func serve(h http.Handler, method, target, auth, body string) *httptest.ResponseRecorder {
