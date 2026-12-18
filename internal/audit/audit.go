@@ -22,6 +22,11 @@ type AuditReader interface {
 	Read(days int) ([]KeySignEvent, error)
 }
 
+type AuditReaderWriter interface {
+	AuditReader
+	AuditWriter
+}
+
 type DynamoClient interface {
 	PutItem(ctx context.Context, input *dynamodb.PutItemInput, optFns ...func(*dynamodb.Options)) (*dynamodb.PutItemOutput, error)
 	Query(ctx context.Context, input *dynamodb.QueryInput, optFns ...func(*dynamodb.Options)) (*dynamodb.QueryOutput, error)
