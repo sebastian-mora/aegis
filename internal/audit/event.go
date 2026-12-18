@@ -3,7 +3,6 @@ package audit
 import "time"
 
 type KeySignEvent struct {
-	ID                     string    // Timestamp + SUB
 	SignedAt               time.Time // Timestamp of the signing event
 	PublicKey              string    // Original public key
 	PublicKeyFingerprint   string    // SHA256 fingerprint of the user public key, as printed by ssh-keygen and logged by sshd

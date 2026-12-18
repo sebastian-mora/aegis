@@ -61,6 +61,8 @@ func TestWriteAuditEvent(t *testing.T) {
 	require.NotNil(t, actualInput)
 	assert.Equal(t, "audit-table", *actualInput.TableName)
 	assert.Contains(t, actualInput.Item, "SignedAt")
+	require.NotNil(t, actualInput.ConditionExpression)
+	assert.Equal(t, "attribute_not_exists(CertificateKeyId)", *actualInput.ConditionExpression)
 
 	// Check some key fields
 	assert.Equal(t, &types.AttributeValueMemberS{Value: "test-user"}, actualInput.Item["Sub"])
