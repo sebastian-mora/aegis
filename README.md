@@ -4,7 +4,7 @@ Aegis is a serverless SSH certificate authority built on AWS Lambda that simplif
 
 Clients authenticate using the OIDC Device Authorization Flow. After successful authentication, the user's public key is sent to the Aegis API for signing. The signing function uses the OIDC ID token to map user attributes (e.g., email) to the SSH certificate's principal field.
 
-All signing actions are recorded in an audit trail stored in DynamoDB, enabling traceability and accountability for each certificate issued.
+All signing actions are recorded in an audit trail stored in DynamoDB, enabling traceability and accountability for each certificate issued. 
 
 This system provides short-term credentials and simplifies user management, making it easier to control access and minimize long-term key usage.
 
@@ -81,6 +81,12 @@ Alternatively, you can pass the values directly via the command line:
   -clientid ABCD \
   -aegis-endpoint https://abcx.lambda-url.us-east-1.on.aws \
   -ttl 1h
+```
+
+### 4. View the Audit Trail
+List recently signed certificates, newest first (defaults to the last 30 days):
+```bash
+./aegis audit -days 7
 ```
 
 ---
