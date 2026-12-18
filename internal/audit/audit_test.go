@@ -14,6 +14,7 @@ import (
 // Mock for the DynamoDB client interface
 type mockDynamoClient struct {
 	PutItemFunc func(ctx context.Context, input *dynamodb.PutItemInput, optFns ...func(*dynamodb.Options)) (*dynamodb.PutItemOutput, error)
+	QueryFunc   func(ctx context.Context, input *dynamodb.QueryInput, optFns ...func(*dynamodb.Options)) (*dynamodb.QueryOutput, error)
 }
 
 func (m *mockDynamoClient) PutItem(ctx context.Context, input *dynamodb.PutItemInput, optFns ...func(*dynamodb.Options)) (*dynamodb.PutItemOutput, error) {
@@ -21,6 +22,12 @@ func (m *mockDynamoClient) PutItem(ctx context.Context, input *dynamodb.PutItemI
 		return m.PutItemFunc(ctx, input, optFns...)
 	}
 	return &dynamodb.PutItemOutput{}, nil
+}
+func (m *mockDynamoClient) Query(ctx context.Context, input *dynamodb.QueryInput, optFns ...func(*dynamodb.Options)) (*dynamodb.QueryOutput, error) {
+	if m.QueryFunc != nil {
+		return m.QueryFunc(ctx, input, optFns...)
+	}
+	return &dynamodb.QueryOutput{}, nil
 }
 
 func TestWriteAuditEvent(t *testing.T) {
@@ -71,4 +78,42 @@ func TestWriteAuditEvent(t *testing.T) {
 	assert.Equal(t, &types.AttributeValueMemberS{Value: "SHA256:cafingerprint"}, actualInput.Item["CAPublicKeyFingerprint"])
 	assert.Equal(t, &types.AttributeValueMemberS{Value: "cert-12345"}, actualInput.Item["CertificateKeyId"])
 	assert.Equal(t, &types.AttributeValueMemberS{Value: "https://idp.example.com"}, actualInput.Item["Iss"])
+}
+
+func TestReadAuditEvent(t *testing.T) {
+	cutoff := time.Now().AddDate(0, 0, -1)
+	mockClient := &mockDynamoClient{
+		QueryFunc: func(ctx context.Context, input *dynamodb.QueryInput, optFns ...func(*dynamodb.Options)) (*dynamodb.QueryOutput, error) {
+			return &dynamodb.QueryOutput{
+				Items: []map[string]types.AttributeValue{
+					{
+						"SignedAt":               &types.AttributeValueMemberS{Value: cutoff.Format(time.RFC3339)},
+						"Sub":                    &types.AttributeValueMemberS{Value: "test-user"},
+						"PublicKey":              &types.AttributeValueMemberS{Value: "ssh-ed25519 AAA..."},
+						"PublicKeyFingerprint":   &types.AttributeValueMemberS{Value: "SHA256:pubkeyfingerprint"},
+						"CertificateKeyId":       &types.AttributeValueMemberS{Value: "cert-12345"},
+						"CAPublicKeyFingerprint": &types.AttributeValueMemberS{Value: "SHA256:cafingerprint"},
+						"SourceIp":               &types.AttributeValueMemberS{Value: "192.168.1.1"},
+						"UserAgent":              &types.AttributeValueMemberS{Value: "curl/7.79.1"},
+						"Aud":                    &types.AttributeValueMemberS{Value: "service-x"},
+						"Iss":                    &types.AttributeValueMemberS{Value: "https://idp.example.com"},
+						"ExpiresAt":              &types.AttributeValueMemberS{Value: time.Now().Add(time.Hour * 12).Format(time.RFC3339)},
+						"Principals": &types.AttributeValueMemberL{Value: []types.AttributeValue{
+							&types.AttributeValueMemberS{Value: "alice"},
+							&types.AttributeValueMemberS{Value: "bob"},
+						}},
+					},
+				},
+			}, nil
+		},
+	}
+	store := &DynamoAuditStore{
+		Client:    mockClient,
+		TableName: "audit-table",
+	}
+
+	events, err := store.Read(1)
+	assert.NoError(t, err)
+	assert.Len(t, events, 1)
+	assert.Equal(t, "test-user", events[0].Sub)
 }
