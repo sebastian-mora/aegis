@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"regexp"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/kms"
@@ -21,16 +22,17 @@ type SSHCertificateSigner interface {
 	CreateSignedCertificate(certType uint32, keyID string, userPubKey ssh.PublicKey, principals []string, validDuration time.Duration) (*ssh.Certificate, error)
 }
 
-// NewCertificateKeyID builds a key ID identifying a single certificate issuance.
-// sshd logs this value on login, so it carries the subject to make the login
-// attributable, plus random bytes so two certificates issued in the same second
-// never collide.
-func NewCertificateKeyID(subject string) (string, error) {
+// maxKeyIDNameLength keeps key IDs readable in sshd's log lines
+const maxKeyIDNameLength = 64
+
+// NewCertificateKeyID builds a key ID identifying a single certificate issuance, such as
+// alice@example.com/2026-12-18T17:32:43Z/a1b2c3d4e5f60718.
+func NewCertificateKeyID(name string) (string, error) {
 	suffix := make([]byte, 8)
 	if _, err := io.ReadFull(rand.Reader, suffix); err != nil {
 		return "", fmt.Errorf("failed to generate key id: %w", err)
 	}
-	return fmt.Sprintf("%s-%s-%s", subject, time.Now().UTC().Format("20060102T150405Z"), hex.EncodeToString(suffix)), nil
+	return fmt.Sprintf("%s/%s/%s", sanitizeKeyIDName(name), time.Now().UTC().Format(time.RFC3339), hex.EncodeToString(suffix)), nil
 }
 
 // SSHCertSigner provides SSH certificate signing using KMS and implements ssh.Signer
@@ -131,4 +133,16 @@ func (s *SSHCertSigner) CreateSignedCertificate(certType uint32, keyID string, u
 	}
 
 	return cert, nil
+}
+
+// sanitizeKeyIDName replaces characters that could be mistaken for the key ID's separators or make log
+// lines misleading, such as spaces and newlines, and limits the length.
+func sanitizeKeyIDName(name string) string {
+	const regex = `[^a-zA-Z0-9._@+-]`
+	re := regexp.MustCompile(regex)
+	name = re.ReplaceAllString(name, "_")
+	if len(name) > maxKeyIDNameLength {
+		name = name[:maxKeyIDNameLength]
+	}
+	return name
 }

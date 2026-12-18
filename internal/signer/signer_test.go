@@ -7,6 +7,7 @@ import (
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -119,7 +120,27 @@ func TestNewCertificateKeyID(t *testing.T) {
 		t.Errorf("Expected unique key ids, got %q twice", first)
 	}
 
-	if !strings.HasPrefix(first, "test-sub-") {
-		t.Errorf("Expected key id to carry the subject, got %q", first)
+	// The audit table is keyed on this, so the random part must not be dropped or shortened
+	if !regexp.MustCompile(`^test-sub/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z/[0-9a-f]{16}$`).MatchString(first) {
+		t.Errorf("Unexpected key id format: %q", first)
+	}
+}
+
+func TestNewCertificateKeyIDSanitizesName(t *testing.T) {
+	tests := map[string]string{
+		"alice+ssh@example.com":      "alice+ssh@example.com",
+		"auth0|123":                  "auth0_123",
+		"alice/2026\nroot logged in": "alice_2026_root_logged_in",
+		"zoë":                        "zo_",
+		strings.Repeat("a", 100):     strings.Repeat("a", 64),
+	}
+	for name, expected := range tests {
+		keyID, err := signer.NewCertificateKeyID(name)
+		if err != nil {
+			t.Fatalf("Failed to generate key id: %v", err)
+		}
+		if got, _, _ := strings.Cut(keyID, "/"); got != expected {
+			t.Errorf("Expected name %q for %q, got %q", expected, name, got)
+		}
 	}
 }

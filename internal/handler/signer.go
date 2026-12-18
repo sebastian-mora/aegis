@@ -54,6 +54,18 @@ func NewSignerHandler(s signerPkg.SSHCertificateSigner, pm principals.PrincipalM
 	}
 }
 
+// displayName returns the most readable name for the user in the claims, falling back to the subject,
+// which many IdPs make an opaque ID. Emails and usernames can change or be reassigned, so this is only a
+// label
+func displayName(claims map[string]any, sub string) string {
+	for _, claim := range []string{"email", "preferred_username"} {
+		if name, ok := claims[claim].(string); ok && name != "" {
+			return name
+		}
+	}
+	return sub
+}
+
 // SignRequest processes a signing request and returns a signed certificate
 func (h *SignerHandler) SignRequest(ctx context.Context, req *SigningRequest) (*SigningResponse, error) {
 	var certificateExpiration = time.Duration(24 * time.Hour)
@@ -98,7 +110,7 @@ func (h *SignerHandler) SignRequest(ctx context.Context, req *SigningRequest) (*
 	}
 
 	// Sign the certificate
-	keyID, err := signerPkg.NewCertificateKeyID(sub)
+	keyID, err := signerPkg.NewCertificateKeyID(displayName(parsedTokenClaims, sub))
 	if err != nil {
 		logger.Error(ctx, "failed to generate certificate key id", "error", err)
 		return nil, fmt.Errorf("%w: %v", ErrInternalServer, err)
