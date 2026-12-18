@@ -4,8 +4,9 @@ CLI_ENTRY=./cmd/cli
 CLI_OUTPUT=build/aegis
 GOOS=linux
 GOARCH=amd64
+CLI_PLATFORMS := darwin-arm64 darwin-amd64 linux-arm64 linux-amd64
 
-.PHONY: all build clean build-cli build-lambda deploy format
+.PHONY: all build clean build-cli build-cli-release build-lambda deploy format
 
 all: build
 
@@ -13,6 +14,15 @@ all: build
 build-cli:
 	@echo "Building CLI..."
 	go build -o $(CLI_OUTPUT) $(CLI_ENTRY)
+
+## Build a CLI archive for each release platform (dist/aegis-<os>-<arch>.tar.gz)
+build-cli-release: $(addprefix release-cli-,$(CLI_PLATFORMS))
+
+release-cli-%:
+	@mkdir -p build/$* dist
+	@echo "Building CLI for $*..."
+	GOOS=$(word 1,$(subst -, ,$*)) GOARCH=$(word 2,$(subst -, ,$*)) CGO_ENABLED=0 go build -trimpath -o build/$*/aegis $(CLI_ENTRY)
+	tar -C build/$* -czf dist/aegis-$*.tar.gz aegis
 
 ## Build the Lambda binary (one binary backs both functions, see cmd/lambda/main.go)
 build-lambda:
