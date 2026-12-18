@@ -227,9 +227,9 @@ func TestAuditEventIdentityAndFingerprints(t *testing.T) {
 	assert.Equal(t, ssh.FingerprintSHA256(cert.SignatureKey), auditEvent.CAPublicKeyFingerprint)
 
 	// The key ID identifies this issuance: it is recorded verbatim in the audit
-	// log and carries the subject so sshd's login records stay attributable.
+	// log and starts with a readable name so sshd's login records stay attributable.
 	assert.Equal(t, cert.KeyId, auditEvent.CertificateKeyId)
-	assert.True(t, strings.HasPrefix(cert.KeyId, "test-sub-"))
+	assert.True(t, strings.HasPrefix(cert.KeyId, "alice@example.com/"))
 }
 
 func TestLambdaHandlerWithNoMatchingClaims(t *testing.T) {
