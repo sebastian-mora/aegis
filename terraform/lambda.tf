@@ -29,7 +29,7 @@ resource "aws_iam_role_policy" "lambda_signing_policy" {
     Statement = [
       {
         Effect   = "Allow"
-        Action   = "dynamodb:PutItem"
+        Action   = ["dynamodb:PutItem", "dynamodb:Scan"]
         Resource = aws_dynamodb_table.audit_table.arn
       },
       {
