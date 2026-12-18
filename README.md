@@ -63,7 +63,14 @@ terraform init
 terraform apply
 ```
 
-### 3. Configure Aegis User Client
+### 3. Install and Configure Aegis User Client
+
+Download the CLI for your platform (`darwin-arm64`, `darwin-amd64`, `linux-arm64` or `linux-amd64`) from the latest [GitHub release](https://github.com/sebastian-mora/aegis/releases), or run `make install-cli` to build it from source:
+
+```bash
+curl -fsSL https://github.com/sebastian-mora/aegis/releases/latest/download/aegis-darwin-arm64.tar.gz | tar -xz
+```
+
 ```bash
 cat <<EOF >> ~/.config/aegis/config
 AUTH_DOMAIN="https://login.example.com"

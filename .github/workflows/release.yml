@@ -1,6 +1,6 @@
 name: release
 
-# Builds the Lambda zip for a version tag and publishes it as a release asset.
+# Builds the Lambda zip and the CLI for a version tag and publishes them as release assets.
 on:
   push:
     tags: ["v*"]
@@ -9,15 +9,17 @@ permissions:
   contents: write
 
 jobs:
-  lambda:
+  release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - run: make build-lambda
+      - run: make -j4 build-lambda build-cli-release
+      - name: Checksums
+        run: cd dist && sha256sum lambda.zip aegis-*.tar.gz > checksums.txt
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --generate-notes dist/lambda.zip
+        run: gh release create "$GITHUB_REF_NAME" --generate-notes dist/lambda.zip dist/aegis-*.tar.gz dist/checksums.txt
