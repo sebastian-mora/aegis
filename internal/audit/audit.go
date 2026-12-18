@@ -18,8 +18,13 @@ type AuditWriter interface {
 	Write(event KeySignEvent) error
 }
 
+type AuditReader interface {
+	Read(days int) ([]KeySignEvent, error)
+}
+
 type DynamoClient interface {
 	PutItem(ctx context.Context, input *dynamodb.PutItemInput, optFns ...func(*dynamodb.Options)) (*dynamodb.PutItemOutput, error)
+	Query(ctx context.Context, input *dynamodb.QueryInput, optFns ...func(*dynamodb.Options)) (*dynamodb.QueryOutput, error)
 }
 
 type DynamoAuditStore struct {
@@ -72,4 +77,43 @@ func (store *DynamoAuditStore) Write(event KeySignEvent) error {
 		ConditionExpression: aws.String("attribute_not_exists(CertificateKeyId)"),
 	})
 	return err
+}
+
+func (store *DynamoAuditStore) Read(days int) ([]KeySignEvent, error) {
+	// fetch all items within the specified number of days
+	cutoff := time.Now().AddDate(0, 0, -days)
+	res, err := store.Client.Query(context.TODO(), &dynamodb.QueryInput{
+		TableName:              aws.String(store.TableName),
+		KeyConditionExpression: aws.String("SignedAt >= :cutoff"),
+		ExpressionAttributeValues: map[string]types.AttributeValue{
+			":cutoff": &types.AttributeValueMemberS{Value: cutoff.Format(time.RFC3339)},
+		},
+	})
+
+	if err != nil {
+		return nil, err
+	}
+
+	results := make([]KeySignEvent, len(res.Items))
+
+	for i, item := range res.Items {
+		signedAt, _ := time.Parse(time.RFC3339, item["SignedAt"].(*types.AttributeValueMemberS).Value)
+		expiresAt, _ := time.Parse(time.RFC3339, item["ExpiresAt"].(*types.AttributeValueMemberS).Value)
+
+		results[i] = KeySignEvent{
+			SignedAt:               signedAt,
+			PublicKey:              item["PublicKey"].(*types.AttributeValueMemberS).Value,
+			PublicKeyFingerprint:   item["PublicKeyFingerprint"].(*types.AttributeValueMemberS).Value,
+			CertificateKeyId:       item["CertificateKeyId"].(*types.AttributeValueMemberS).Value,
+			CAPublicKeyFingerprint: item["CAPublicKeyFingerprint"].(*types.AttributeValueMemberS).Value,
+			SourceIp:               item["SourceIp"].(*types.AttributeValueMemberS).Value,
+			Sub:                    item["Sub"].(*types.AttributeValueMemberS).Value,
+			Aud:                    item["Aud"].(*types.AttributeValueMemberS).Value,
+			Iss:                    item["Iss"].(*types.AttributeValueMemberS).Value,
+			ExpiresAt:              expiresAt,
+			UserAgent:              item["UserAgent"].(*types.AttributeValueMemberS).Value,
+			Principals:             attributeValueMemberLToStringSlice(item["Principals"]),
+		}
+	}
+	return results, nil
 }
