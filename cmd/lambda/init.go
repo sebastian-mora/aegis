@@ -39,7 +39,7 @@ type lambdaConfig struct {
 type InitOptions struct {
 	SSHCertificateSigner signer.SSHCertificateSigner
 	PrincipalMapper      principals.PrincipalMapper
-	AuditStore           audit.AuditWriter
+	AuditStore           audit.AuditReaderWriter
 	TokenVerifier        auth.TokenVerifier
 }
 
@@ -57,7 +57,7 @@ func WithPrincipalMapper(mapper principals.PrincipalMapper) InitOption {
 	}
 }
 
-func WithAuditStore(store audit.AuditWriter) InitOption {
+func WithAuditStore(store audit.AuditReaderWriter) InitOption {
 	return func(o *InitOptions) {
 		o.AuditStore = store
 	}
@@ -174,5 +174,5 @@ func initialize(ctx context.Context, opts ...InitOption) (http.Handler, error) {
 	// Create signer handler with injected dependencies
 	signerHandler := handler.NewSignerHandler(options.SSHCertificateSigner, options.PrincipalMapper, options.AuditStore)
 
-	return server.New(signerHandler, options.TokenVerifier, options.SSHCertificateSigner.PublicKey()), nil
+	return server.New(signerHandler, options.TokenVerifier, options.SSHCertificateSigner.PublicKey(), options.AuditStore), nil
 }

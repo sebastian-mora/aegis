@@ -121,6 +121,9 @@ func (a *MockAuditRepo) Write(event audit.KeySignEvent) error {
 	a.Events = append(a.Events, event)
 	return nil
 }
+func (a *MockAuditRepo) Read(days int) ([]audit.KeySignEvent, error) {
+	return a.Events, nil
+}
 
 func signJWTWithSecret(claims map[string]string, secret string) (string, error) {
 	// Defaults for the claims the handler requires on every request; individual
