@@ -4,13 +4,16 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
 	"net/http"
 	"runtime/debug"
+	"strconv"
 	"strings"
 
+	"github.com/sebastian-mora/aegis/internal/audit"
 	"github.com/sebastian-mora/aegis/internal/auth"
 	"github.com/sebastian-mora/aegis/internal/handler"
 	"github.com/sebastian-mora/aegis/internal/logger"
@@ -24,22 +27,25 @@ type server struct {
 	signer      handler.Signer
 	verifier    auth.TokenVerifier
 	caPublicKey []byte // authorized_keys format
+	auditReader audit.AuditReader
 }
 
 // New returns the API's routes:
 //
 //	POST /sign_user_key  bearer token required; body is the user's SSH public key
 //	GET  /aegis.pub      the CA public key, no auth
-func New(signer handler.Signer, verifier auth.TokenVerifier, caPublicKey ssh.PublicKey) http.Handler {
+func New(signer handler.Signer, verifier auth.TokenVerifier, caPublicKey ssh.PublicKey, auditReader audit.AuditReader) http.Handler {
 	s := &server{
 		signer:      signer,
 		verifier:    verifier,
+		auditReader: auditReader,
 		caPublicKey: ssh.MarshalAuthorizedKey(caPublicKey),
 	}
 
 	mux := http.NewServeMux()
 	mux.Handle("POST /sign_user_key", s.requireAuth(http.HandlerFunc(s.handleSign)))
 	mux.HandleFunc("GET /aegis.pub", s.handlePublicKey)
+	mux.Handle("GET /audit", s.requireAuth(http.HandlerFunc(s.handleAudit)))
 
 	return withRecover(withRequestContext(mux))
 }
@@ -108,6 +114,30 @@ func (s *server) handleSign(w http.ResponseWriter, r *http.Request) {
 func (s *server) handlePublicKey(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain")
 	w.Write(s.caPublicKey)
+}
+
+func (s *server) handleAudit(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	// default to 30 days
+	days := 30
+
+	daysStr := r.URL.Query().Get("days")
+	if daysStr != "" {
+		if d, err := strconv.Atoi(daysStr); err == nil {
+			days = d
+		}
+	}
+
+	events, err := s.auditReader.Read(days)
+	if err != nil {
+		logger.Error(ctx, "failed to read audit events", "error", err)
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(events)
 }
 
 // withRecover turns a handler panic into a 500. lambdaurl runs handlers on a goroutine it
