@@ -29,7 +29,7 @@ type AuditReaderWriter interface {
 
 type DynamoClient interface {
 	PutItem(ctx context.Context, input *dynamodb.PutItemInput, optFns ...func(*dynamodb.Options)) (*dynamodb.PutItemOutput, error)
-	Query(ctx context.Context, input *dynamodb.QueryInput, optFns ...func(*dynamodb.Options)) (*dynamodb.QueryOutput, error)
+	Scan(ctx context.Context, input *dynamodb.ScanInput, optFns ...func(*dynamodb.Options)) (*dynamodb.ScanOutput, error)
 }
 
 type DynamoAuditStore struct {
@@ -84,25 +84,28 @@ func (store *DynamoAuditStore) Write(event KeySignEvent) error {
 	return err
 }
 
+// Read returns every user's events from the last given number of days, in no particular order.
+// The table is keyed by Sub, so reading across users needs a scan of the whole table.
 func (store *DynamoAuditStore) Read(days int) ([]KeySignEvent, error) {
-	// fetch all items within the specified number of days
-	cutoff := time.Now().AddDate(0, 0, -days)
-	res, err := store.Client.Query(context.TODO(), &dynamodb.QueryInput{
-		TableName:              aws.String(store.TableName),
-		KeyConditionExpression: aws.String("SignedAt >= :cutoff"),
+	// SignedAt is stored as a UTC RFC3339 string, so the cutoff must be UTC for them to compare correctly
+	cutoff := time.Now().UTC().AddDate(0, 0, -days)
+	paginator := dynamodb.NewScanPaginator(store.Client, &dynamodb.ScanInput{
+		TableName:        aws.String(store.TableName),
+		FilterExpression: aws.String("SignedAt >= :cutoff"),
 		ExpressionAttributeValues: map[string]types.AttributeValue{
 			":cutoff": &types.AttributeValueMemberS{Value: cutoff.Format(time.RFC3339)},
 		},
 	})
 
-	if err != nil {
-		return nil, err
-	}
-
-	results := make([]KeySignEvent, len(res.Items))
-
-	for i, item := range res.Items {
-		results[i] = dynamoRecordToKeySignEvent(item)
+	results := []KeySignEvent{}
+	for paginator.HasMorePages() {
+		page, err := paginator.NextPage(context.TODO())
+		if err != nil {
+			return nil, err
+		}
+		for _, item := range page.Items {
+			results = append(results, dynamoRecordToKeySignEvent(item))
+		}
 	}
 
 	return results, nil
