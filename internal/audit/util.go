@@ -6,31 +6,43 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
+// dynamoRecordToKeySignEvent converts a stored item to an event. Attributes that are missing, such
+// as Principals when there were none, are left at their zero value.
 func dynamoRecordToKeySignEvent(item map[string]types.AttributeValue) KeySignEvent {
-	signedAt, _ := time.Parse(time.RFC3339, item["SignedAt"].(*types.AttributeValueMemberS).Value)
-	expiresAt, _ := time.Parse(time.RFC3339, item["ExpiresAt"].(*types.AttributeValueMemberS).Value)
+	signedAt, _ := time.Parse(time.RFC3339, stringValue(item["SignedAt"]))
+	expiresAt, _ := time.Parse(time.RFC3339, stringValue(item["ExpiresAt"]))
 
 	return KeySignEvent{
 		SignedAt:               signedAt,
-		PublicKey:              item["PublicKey"].(*types.AttributeValueMemberS).Value,
-		PublicKeyFingerprint:   item["PublicKeyFingerprint"].(*types.AttributeValueMemberS).Value,
-		CertificateKeyId:       item["CertificateKeyId"].(*types.AttributeValueMemberS).Value,
-		CAPublicKeyFingerprint: item["CAPublicKeyFingerprint"].(*types.AttributeValueMemberS).Value,
-		SourceIp:               item["SourceIp"].(*types.AttributeValueMemberS).Value,
-		Sub:                    item["Sub"].(*types.AttributeValueMemberS).Value,
-		Aud:                    item["Aud"].(*types.AttributeValueMemberS).Value,
-		Iss:                    item["Iss"].(*types.AttributeValueMemberS).Value,
+		PublicKey:              stringValue(item["PublicKey"]),
+		PublicKeyFingerprint:   stringValue(item["PublicKeyFingerprint"]),
+		CertificateKeyId:       stringValue(item["CertificateKeyId"]),
+		CAPublicKeyFingerprint: stringValue(item["CAPublicKeyFingerprint"]),
+		SourceIp:               stringValue(item["SourceIp"]),
+		Sub:                    stringValue(item["Sub"]),
+		Aud:                    stringValue(item["Aud"]),
+		Iss:                    stringValue(item["Iss"]),
 		ExpiresAt:              expiresAt,
-		UserAgent:              item["UserAgent"].(*types.AttributeValueMemberS).Value,
-		Principals:             attributeValueMemberLToStringSlice(item["Principals"]),
+		UserAgent:              stringValue(item["UserAgent"]),
+		Principals:             stringSliceValue(item["Principals"]),
 	}
 }
 
-func attributeValueMemberLToStringSlice(attr types.AttributeValue) []string {
-	l := attr.(*types.AttributeValueMemberL).Value
-	result := make([]string, len(l))
-	for i, v := range l {
-		result[i] = v.(*types.AttributeValueMemberS).Value
+func stringValue(attr types.AttributeValue) string {
+	if s, ok := attr.(*types.AttributeValueMemberS); ok {
+		return s.Value
+	}
+	return ""
+}
+
+func stringSliceValue(attr types.AttributeValue) []string {
+	l, ok := attr.(*types.AttributeValueMemberL)
+	if !ok {
+		return nil
+	}
+	result := make([]string, len(l.Value))
+	for i, v := range l.Value {
+		result[i] = stringValue(v)
 	}
 	return result
 }
