@@ -10,6 +10,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
+// signedAtFormat is RFC3339 with fixed-width nanoseconds
+// This ensures that timestamps with the same second but different nanoseconds are correctly ordered.
+const signedAtFormat = "2006-01-02T15:04:05.000000000Z07:00"
+
 type AuditWriter interface {
 	Write(event KeySignEvent) error
 }
@@ -40,7 +44,7 @@ func NewDynamoDbAuditStore(tableName string) (*DynamoAuditStore, error) {
 func (store *DynamoAuditStore) Write(event KeySignEvent) error {
 
 	item := map[string]types.AttributeValue{
-		"SignedAt":               &types.AttributeValueMemberS{Value: event.SignedAt.Format(time.RFC3339)},
+		"SignedAt":               &types.AttributeValueMemberS{Value: event.SignedAt.UTC().Format(signedAtFormat)},
 		"PublicKey":              &types.AttributeValueMemberS{Value: event.PublicKey},
 		"PublicKeyFingerprint":   &types.AttributeValueMemberS{Value: event.PublicKeyFingerprint},
 		"CertificateKeyId":       &types.AttributeValueMemberS{Value: event.CertificateKeyId},
@@ -64,6 +68,8 @@ func (store *DynamoAuditStore) Write(event KeySignEvent) error {
 	_, err := store.Client.PutItem(context.TODO(), &dynamodb.PutItemInput{
 		TableName: aws.String(store.TableName),
 		Item:      item,
+		// CertificateKeyId is the table's key. Fail rather than overwrite an existing event if it is ever reused
+		ConditionExpression: aws.String("attribute_not_exists(CertificateKeyId)"),
 	})
 	return err
 }
