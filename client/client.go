@@ -2,11 +2,14 @@ package client
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"time"
+
+	"github.com/sebastian-mora/aegis/internal/audit"
 )
 
 // PublicKeySigner defines the methods for interacting with a key signing service.
@@ -87,4 +90,44 @@ func (c *AegisClient) SubmitPublicKey(data PublicKeySignRequest) ([]byte, error)
 	}
 
 	return body, nil
+}
+
+func (c *AegisClient) ReadAuditEvents(days int) ([]audit.KeySignEvent, error) {
+	endpoint, err := url.JoinPath(c.Endpoint, "audit")
+	if err != nil {
+		return nil, fmt.Errorf("failed to join audit endpoint path: %w", err)
+	}
+
+	req, err := http.NewRequest("GET", endpoint, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to build request: %w", err)
+	}
+
+	req.Header.Set("Authorization", "Bearer "+c.AccessToken)
+
+	query := req.URL.Query()
+	query.Set("days", fmt.Sprintf("%d", days))
+	req.URL.RawQuery = query.Encode()
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read response: %w", err)
+	}
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("server returned status %s: %s", resp.Status, string(body))
+	}
+
+	var events []audit.KeySignEvent
+	if err := json.Unmarshal(body, &events); err != nil {
+		return nil, fmt.Errorf("failed to unmarshal response: %w", err)
+	}
+
+	return events, nil
 }
