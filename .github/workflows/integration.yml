@@ -1,0 +1,83 @@
+name: integration
+
+# Deploys main to the test stack, then signs a real certificate using a GitHub OIDC token to auth.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: integration
+
+permissions:
+  id-token: write
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    environment: ci-test
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: make build-lambda build-cli
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.INTEGRATION_ROLE_ARN }}
+          aws-region: ${{ secrets.INTEGRATION_REGION }}
+      - name: Deploy to the test stack
+        env:
+          FUNCTION: ${{ secrets.INTEGRATION_FUNCTION }}
+        run: |
+          aws lambda update-function-code --function-name "$FUNCTION" \
+            --zip-file fileb://dist/lambda.zip --query CodeSha256 --output text
+          aws lambda wait function-updated --function-name "$FUNCTION"
+      - name: Sign a certificate
+        env:
+          URL: ${{ secrets.INTEGRATION_URL }}
+          # Must match the test stack's jwt_audience and the principal in its jsme_expression.
+          AUDIENCE: aegis-integration-test
+          PRINCIPAL: ci-test
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+
+          # Prints a GitHub OIDC token for the given audience.
+          token() {
+            curl -fsS --retry 3 -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+              "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$1" | jq -er .value
+          }
+
+          # Runs the CLI with the given token, writing the key and certificate to the current directory.
+          sign() {
+            AEGIS_ACCESS_TOKEN=$1 "$GITHUB_WORKSPACE/build/aegis" \
+              -aegis-endpoint "$URL" -key-output-path . -ttl 5m
+          }
+
+          cd "$(mktemp -d)"
+          curl -fsS --retry 3 -o ca.pub "${URL%/}/aegis.pub"
+
+          good=$(token "$AUDIENCE")
+          echo "::add-mask::$good"
+          wrong=$(token wrong-audience)
+          echo "::add-mask::$wrong"
+
+          sign "$good"
+
+          # ssh-keygen refuses to load a certificate whose signature is invalid.
+          cert=$(ssh-keygen -L -f aegis-cert.pub)
+          echo "$cert"
+          principals=$(awk '/Critical Options:/ {p=0} p {print $1} /Principals:/ {p=1}' <<<"$cert")
+          [ "$principals" = "$PRINCIPAL" ] || fail "unexpected principals: $principals"
+          ca=$(ssh-keygen -l -f ca.pub | awk '{print $2}')
+          grep -qF "Signing CA: RSA $ca " <<<"$cert" || fail "certificate not signed by the key at /aegis.pub"
+
+          if out=$(sign "$wrong" 2>&1); then fail "wrong audience: the CLI got a certificate"; fi
+          grep -qF "status 401" <<<"$out" || fail "wrong audience: expected 401, got: $out"
+
+          # The CLI always sends a token, so this one needs curl.
+          code=$(curl -sS -o /dev/null -w '%{http_code}' --data-binary @aegis.pub "${URL%/}/sign_user_key")
+          [ "$code" = 401 ] || fail "no token: expected 401, got $code"
+          echo "All checks passed"
