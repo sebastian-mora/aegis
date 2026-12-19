@@ -1,0 +1,35 @@
+name: test
+
+# Runs on PRs, by hand from the Actions tab, and from release.yml before publishing.
+on:
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+# No token permissions: checkout works only because the repo is public.
+# If it goes private, this and the test job in release.yml need contents: read.
+permissions: {}
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test -race ./...
+
+  # Format and validate only
+  terraform:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: terraform
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+      - run: terraform fmt -check -diff -recursive
+      - run: terraform init -backend=false -input=false
+      - run: terraform validate
