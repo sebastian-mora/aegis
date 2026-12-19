@@ -18,7 +18,8 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - run: go vet ./...
+      # The tag makes sure the integration tests still compile; they only run in integration.yml.
+      - run: go vet -tags integration ./...
       - run: go test -race ./...
 
   # Format and validate only
