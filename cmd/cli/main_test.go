@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -198,4 +199,47 @@ func TestLoadClientConfig(t *testing.T) {
 	assert.Equal(t, "/mock/key/output/path", cfg.KeyOutputPath)
 	assert.Equal(t, time.Hour, cfg.TTL)
 	assert.Equal(t, "device_code", cfg.AuthenticationMethod)
+}
+
+func TestRun_AccessTokenFromEnv(t *testing.T) {
+	var gotAuth string
+	signerServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		_, _ = w.Write([]byte("mocked-cert"))
+	}))
+	defer signerServer.Close()
+
+	t.Setenv(envAccessToken, "supplied-token")
+	configDir := t.TempDir()
+	configPathFlag = filepath.Join(configDir, "config")
+
+	// No AuthDomain or ClientID: a login attempt would fail.
+	cfg := ClientConfig{
+		AegisEndpoint: signerServer.URL,
+		KeyOutputPath: t.TempDir(),
+		TTL:           1 * time.Hour,
+	}
+
+	assert.NoError(t, run(cfg))
+	assert.Equal(t, "Bearer supplied-token", gotAuth)
+	assert.NoFileExists(t, filepath.Join(configDir, "token.json"), "a supplied token must not touch the login cache")
+
+	cert, err := os.ReadFile(filepath.Join(cfg.KeyOutputPath, "aegis-cert.pub"))
+	assert.NoError(t, err)
+	assert.Equal(t, "mocked-cert", string(cert))
+}
+
+func TestLoadClientConfig_LoginSettingsOptionalWithAccessToken(t *testing.T) {
+	configPathFlag = filepath.Join(t.TempDir(), "missing")
+	t.Setenv("AUTH_DOMAIN", "")
+	t.Setenv("CLIENT_ID", "")
+	t.Setenv("AEGIS_ENDPOINT", "https://mock.aegis.endpoint")
+
+	t.Setenv(envAccessToken, "")
+	_, err := loadClientConfig()
+	assert.Error(t, err)
+
+	t.Setenv(envAccessToken, "supplied-token")
+	_, err = loadClientConfig()
+	assert.NoError(t, err)
 }
