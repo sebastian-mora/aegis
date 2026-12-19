@@ -13,6 +13,9 @@ import (
 	"golang.org/x/oauth2"
 )
 
+// envAccessToken supplies an existing OIDC token for authentication
+const envAccessToken = "AEGIS_ACCESS_TOKEN"
+
 var (
 	verboseFlag       bool
 	authDomainFlag    string
@@ -60,8 +63,12 @@ func loadClientConfig() (ClientConfig, error) {
 		cfg.TTL = parsedTTL
 	}
 
-	if cfg.AuthDomain == "" || cfg.ClientID == "" || cfg.AegisEndpoint == "" {
-		return cfg, fmt.Errorf("missing required config values (auth-url, client-id, aegis-endpoint)")
+	if cfg.AegisEndpoint == "" {
+		return cfg, fmt.Errorf("missing required config value (aegis-endpoint)")
+	}
+	// Only needed to log in using interactive authentication
+	if os.Getenv(envAccessToken) == "" && (cfg.AuthDomain == "" || cfg.ClientID == "") {
+		return cfg, fmt.Errorf("missing required config values (auth-url, client-id)")
 	}
 
 	if deviceCodeFlag {
@@ -89,12 +96,8 @@ func getAuthenticator(cfg ClientConfig) Authenticator {
 	return &PKCEAuthenticator{}
 }
 
-func run(cfg ClientConfig) error {
-	fmt.Println(strings.Repeat("=", 60))
-	fmt.Println(paintBold("Aegis SSH Certificate Signer"))
-	fmt.Println(strings.Repeat("=", 60))
-	fmt.Println()
-
+// login returns an access token, using the cached refresh token if it still works.
+func login(cfg ClientConfig) (string, error) {
 	tokenPath := filepath.Join(filepath.Dir(configPathFlag), "token.json")
 	cached, err := LoadToken(tokenPath)
 	auth := getAuthenticator(cfg)
@@ -115,18 +118,37 @@ func run(cfg ClientConfig) error {
 	if token == nil {
 		token, err = auth.Authenticate(cfg)
 		if err != nil {
-			return fmt.Errorf("authentication failed: %w", err)
+			return "", fmt.Errorf("authentication failed: %w", err)
 		}
 	}
 
 	// Save refresh token (may have rotated)
 	if err := SaveToken(tokenPath, token); err != nil {
-		return fmt.Errorf("failed to save token: %w", err)
+		return "", fmt.Errorf("failed to save token: %w", err)
 	}
 
 	claims, _ := ParseAccessToken(token.AccessToken)
 	fmt.Printf("%s %s\n", paint("User authenticated:", ansiGreen), paintBold(claims.Name))
 	fmt.Println()
+
+	return token.AccessToken, nil
+}
+
+func run(cfg ClientConfig) error {
+	fmt.Println(strings.Repeat("=", 60))
+	fmt.Println(paintBold("Aegis SSH Certificate Signer"))
+	fmt.Println(strings.Repeat("=", 60))
+	fmt.Println()
+
+	// check if an access token is already available in the environment.
+	accessToken := os.Getenv(envAccessToken)
+	// If no token is provided via the environment, prompt the user to log in interactively.
+	if accessToken == "" {
+		var err error
+		if accessToken, err = login(cfg); err != nil {
+			return err
+		}
+	}
 
 	fmt.Println("Generating Ed25519 key pair...")
 	pubKey, privKey, err := signer.NewSSHKeyPair(signer.Ed25519)
@@ -137,7 +159,7 @@ func run(cfg ClientConfig) error {
 	fmt.Println()
 
 	fmt.Println("Submitting public key to Aegis for signing...")
-	signedPubKey, err := submitPublicKeyForSigning(cfg, token.AccessToken, pubKey)
+	signedPubKey, err := submitPublicKeyForSigning(cfg, accessToken, pubKey)
 	if err != nil {
 		return fmt.Errorf("signing failed: %w", err)
 	}
